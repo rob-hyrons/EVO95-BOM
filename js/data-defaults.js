@@ -133,7 +133,7 @@
 	  plastisolLathCode: "CS950P1",
 	  plastisolLathDesc: "95mm WM Plastisol",
       plastisolLathPricePerM: 3.15,
-      plastisolLathEnabled: true,
+      plastisolLathEnabled: true
 	  
     };
   };
