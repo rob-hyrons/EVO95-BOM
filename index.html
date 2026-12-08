@@ -35,6 +35,7 @@
         <button type="button" class="seg-btn active" data-view="bom">BOM Cost</button>
         <button type="button" class="seg-btn" data-view="net">Net Cost</button>
         <button type="button" class="seg-btn" data-view="retail">Retail Price</button>
+        <button type="button" class="seg-btn" data-view="mfg">Mfg Time</button>
       </div>
     </div>
 
@@ -46,6 +47,11 @@
     <div class="control-group">
       <label for="discountPct">Cust. Disc %:</label>
       <input type="number" id="discountPct" value="70" min="0" max="95" step="1" style="width:56px;" />
+    </div>
+
+    <div class="control-group" title="Hourly labour rate used to calculate Manufacturing Cost from Manufacturing Time">
+      <label for="mfgHourlyRate">Mfg &pound;/hr:</label>
+      <input type="number" id="mfgHourlyRate" value="14" min="0" max="500" step="0.5" style="width:58px;" />
     </div>
 
     <div class="divider"></div>
@@ -119,6 +125,7 @@
     <div class="tabs">
       <button class="tab-btn active" data-tab="matrixPanel">Matrix</button>
       <button class="tab-btn" data-tab="lookupPanel">Lookup Tables &amp; Pricing</button>
+      <button class="tab-btn" data-tab="formulasPanel">Mfg Formulas</button>
     </div>
   </div>
 
@@ -152,6 +159,48 @@
         <div class="card"><h3>Safety Brake &amp; Shaft Lookup (<code>SafetyB</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="sbInspectTable"></table></div>
         <div class="card"><h3>Endplate &amp; U-Channel Pricing (<code>Endplates</code>) <span class="sub">Untick to disable &bull; Flat U-Channel Offset = 60mm + Thickness (3mm / 4mm)</span></h3><table class="data-table" id="endplateInspectTable"></table></div>
         <div class="card"><h3>Component, Curtain, Guide &amp; Fixing Prices <span class="sub">Untick to disable &bull; Edit Stock Code, Description &amp; Unit Price (&pound;)</span></h3><table class="data-table" id="componentInspectTable"></table></div>
+      </div>
+    </div>
+
+    <div class="view-panel" id="formulasPanel">
+      <div class="inspector">
+        <div class="card">
+          <h3>95mm Industrial Manufacturing Time &amp; Cost Formulas <span class="sub">Slats = &lceil;(H + Endplate) / 95&rceil; &bull; Cost = (Time_min / 60) &times; Hourly Rate</span></h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Process</th>
+                <th>Logic / Formula</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Pre-picking</td><td><span class="formula-box">18 min</span></td></tr>
+              <tr><td>Slat Cutting</td><td><span class="formula-box">(Slats * Width_m) * 0.224</span></td></tr>
+              <tr>
+                <td>Curtain Assembly</td>
+                <td>
+                  <strong>95mm Industrial (Galv / Plastisol):</strong><br>
+                  <span class="formula-box">(Slats * 1.1875) + 42</span><br>
+                  <strong>Wind Locks (if Width &ge; 4000 mm):</strong><br>
+                  <span class="formula-box">Pairs = (4 + ceil((Slats - 8) / 8)) - 1</span><br>
+                  <span class="formula-box">Time = Pairs * 2 min</span>
+                </td>
+              </tr>
+              <tr><td>Bottom Slat Manufacture</td><td><span class="formula-box">15 min</span></td></tr>
+              <tr>
+                <td>Axle Manufacturing</td>
+                <td>
+                  <span class="formula-box">(Width_m * 4.75) + 67</span><br>
+                  <span class="formula-box">+ 30 min if Axle &ge; 5.5" (139.7mm+)</span>
+                </td>
+              </tr>
+              <tr><td>Packing Card</td><td><span class="formula-box">10 min</span></td></tr>
+              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Height_m * 6.4) + 38</span></td></tr>
+              <tr><td>Packing Accessories</td><td><span class="formula-box">38 min</span></td></tr>
+              <tr><td>Dispatch &amp; Load</td><td><span class="formula-box">26 min</span></td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
 
