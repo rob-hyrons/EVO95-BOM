@@ -23,7 +23,12 @@
       </div>
       <input type="file" id="excelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
       <button class="btn btn-primary" id="importBtn">&#128194; Import Excel (.xlsx)</button>
-      <button class="btn btn-dark" id="fitPageBtn">&#9974; Fit Page</button>
+      <div class="zoom-controls" title="Scale the matrix table in/out or fit to window">
+        <button type="button" class="btn btn-dark btn-zoom" id="zoomOutBtn" title="Zoom Out (-10%)">&minus;</button>
+        <button type="button" class="btn btn-dark btn-zoom-pct" id="zoomResetBtn" title="Reset Zoom to 100%">100%</button>
+        <button type="button" class="btn btn-dark btn-zoom" id="zoomInBtn" title="Zoom In (+10%)">+</button>
+        <button type="button" class="btn btn-dark" id="fitPageBtn">&#9974; Fit to Page</button>
+      </div>
       <button class="btn btn-dark" id="exportGridBtn">&#8681; Export Grid CSV</button>
     </div>
   </header>
