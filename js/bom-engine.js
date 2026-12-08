@@ -808,9 +808,9 @@
         rowTypeClass = "wh-row";
         const baseLen = r.lenMm || 2150;
         const ratePerM = r.cost / (baseLen / 1000);
-        lenMm = h;
+        lenMm = h + 30;
         matCost = (lenMm / 1000) * ratePerM;
-        ruleTag = "H (Clear Open)";
+        ruleTag = "H+30";
         ruleClass = "pill-h";
         const wRes = calcHalfFullWaste(lenMm, C.CHANNEL_80_STOCK_M, ratePerM, opts.includeWaste);
         waste = wRes.wasteCost;
