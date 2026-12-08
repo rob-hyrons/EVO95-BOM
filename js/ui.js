@@ -600,6 +600,19 @@
     };
 
     addLinearByLen("CS950S1", 58884, "£ / m");
+    items.push({
+      key: "CS950P1",
+      get code() { return appData.extraPrices.plastisolLathCode; },
+      get desc() { return appData.extraPrices.plastisolLathDesc; },
+      unit: "£ / m",
+      isEnabled: () => appData.extraPrices.plastisolLathEnabled !== false,
+      setEnabled: (b) => { appData.extraPrices.plastisolLathEnabled = b; },
+      setCode: (v) => { appData.extraPrices.plastisolLathCode = v; },
+      setDesc: (v) => { appData.extraPrices.plastisolLathDesc = v; },
+      get: () => appData.extraPrices.plastisolLathPricePerM !== undefined ? appData.extraPrices.plastisolLathPricePerM : 3.15,
+      set: (val) => { appData.extraPrices.plastisolLathPricePerM = val; }
+    });
+	
     addLinearByLen("CS953S0", 2103, "£ / m");
     addDirectPerM("CS100RR");
     addLinearByLen("CS954S0", 2150, "£ / m");

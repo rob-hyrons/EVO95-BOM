@@ -439,7 +439,7 @@
         if (!allowedInAxleOnly) continue;
       }
 
-      if (r.enabled === false && !isAxleLookup && !isEndplateLookup && !isSbLookup && !isSbShaftLookup && !isMotorLookup) {
+      if (r.enabled === false && !isAxleLookup && !isEndplateLookup && !isSbLookup && !isSbShaftLookup && !isMotorLookup && !(rk === "CS950S1" && finish === "plastisol")) {
         if (isAxleOnly && ((isPlate40 && smallPlateQty === 0) || (isPlate60 && largePlateQty === 0))) continue;
         lines.push({
           code: displayCode,
@@ -655,15 +655,38 @@
         const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, r.cost, opts.includeWaste);
         waste = wRes.wasteCost;
         wasteRule = wRes.rule;
-      } else if (rk === "CS950S1") {
+} else if (rk === "CS950S1") {
         rowTypeClass = "wh-row";
-        const baseTotalMm = r.lenMm || 58884;
-        const ratePerM = r.cost / (baseTotalMm / 1000);
-        qty = slatQty;
-        lenMm = slatQty * curtainWidthMm;
-        matCost = (lenMm / 1000) * ratePerM;
-        ruleTag = `${slatQty}×(W+127)`;
-        ruleClass = "pill-w";
+        if (finish === "plastisol") {
+          const epExtra = appData.extraPrices;
+          const plEnabled = epExtra.plastisolLathEnabled !== false;
+          displayCode = epExtra.plastisolLathCode || "CS950P1";
+          displayDesc = epExtra.plastisolLathDesc || "95mm WM Plastisol";
+          if (plEnabled) {
+            const ratePerM = epExtra.plastisolLathPricePerM !== undefined ? epExtra.plastisolLathPricePerM : 3.15;
+            qty = slatQty;
+            lenMm = slatQty * curtainWidthMm;
+            matCost = (lenMm / 1000) * ratePerM;
+            ruleTag = `${slatQty}×(W+127) Plastisol`;
+            ruleClass = "pill-w";
+          } else {
+            qty = 0;
+            lenMm = 0;
+            matCost = 0;
+            omitted = true;
+            ruleTag = "Disabled (N/A)";
+            ruleClass = "pill-na";
+            wasteRule = "Disabled";
+          }
+        } else {
+          const baseTotalMm = r.lenMm || 58884;
+          const ratePerM = r.cost / (baseTotalMm / 1000);
+          qty = slatQty;
+          lenMm = slatQty * curtainWidthMm;
+          matCost = (lenMm / 1000) * ratePerM;
+          ruleTag = `${slatQty}×(W+127)`;
+          ruleClass = "pill-w";
+        }
       } else if (rk === "CS953S0") {
         rowTypeClass = "wh-row";
         const baseLen = r.lenMm || 2103;
