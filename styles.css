@@ -111,7 +111,7 @@ input[type="checkbox"] { accent-color: var(--primary); width: 14px; height: 14px
 .view-panel.active { display: block; }
 
 .matrix-wrapper { width: 100%; height: 100%; overflow: auto; background: var(--surface); }
-.matrix-wrapper.fit-mode { overflow: hidden; }
+.matrix-wrapper.fit-mode { overflow: auto; }
 
 .empty-workbook-box {
   max-width: 620px; margin: 48px auto; padding: 28px 32px;
@@ -379,3 +379,21 @@ table.bom-table tr.custom-bom-row { background: #f5f3ff; }
   font-size: 20px; font-weight: 700; color: #1e3a8a; backdrop-filter: blur(2px);
 }
 .drop-overlay.active { display: grid; }
+.zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.btn-zoom {
+  min-width: 28px;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 8px;
+}
+.btn-zoom-pct {
+  min-width: 50px;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
