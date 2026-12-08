@@ -23,7 +23,6 @@
       </div>
       <input type="file" id="excelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
       <button class="btn btn-primary" id="importBtn">&#128194; Import Excel (.xlsx)</button>
-      <button class="btn btn-green" id="exportGridHeaderBtn" style="display:none"></button>
       <button class="btn btn-dark" id="fitPageBtn">&#9974; Fit Page</button>
       <button class="btn btn-dark" id="exportGridBtn">&#8681; Export Grid CSV</button>
     </div>
@@ -65,6 +64,16 @@
 
     <div class="divider"></div>
 
+    <div class="control-group" title="Select Motor Brand / Lookup Chart">
+      <label for="motorType">Motor:</label>
+      <select id="motorType">
+        <option value="nrg" selected>NRG</option>
+        <option value="somfy">Somfy</option>
+      </select>
+    </div>
+
+    <div class="divider"></div>
+
     <label class="checkbox-label" title="Left-Hand Reveal: Left Endplate becomes Flat (no U-channel), 55mm offset, adds 50x50x5 CS604S1 angle">
       <input type="checkbox" id="revealLeft" />
       Left-Hand Reveal
@@ -101,14 +110,14 @@
     </label>
     <div class="custom-size-box hidden" id="customSizeBox">
       <label for="customW" style="font-size:11px;font-weight:600;">W:</label>
-      <input type="number" id="customW" value="2500" min="1000" max="7000" step="10" style="width:68px;" />
+      <input type="number" id="customW" value="2500" min="1000" max="8100" step="10" style="width:68px;" />
       <label for="customH" style="font-size:11px;font-weight:600;">H:</label>
-      <input type="number" id="customH" value="2500" min="1000" max="7000" step="10" style="width:68px;" />
+      <input type="number" id="customH" value="2500" min="1000" max="4850" step="10" style="width:68px;" />
       <button type="button" class="btn btn-primary" id="calcCustomBtn" style="padding:3px 9px;">View BOM</button>
     </div>
 
     <div class="tabs">
-      <button class="tab-btn active" data-tab="matrixPanel">Matrix (52&times;51)</button>
+      <button class="tab-btn active" data-tab="matrixPanel">Matrix</button>
       <button class="tab-btn" data-tab="lookupPanel">Lookup Tables &amp; Pricing</button>
     </div>
   </div>
@@ -137,12 +146,12 @@
           </div>
         </div>
 
-        <div class="card"><h3>Endplate Height Lookup (<code>95mm Endplate lookup</code>) <span class="sub">Loaded dynamically from Excel workbook</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
-        <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (£)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
-        <div class="card"><h3>Motor Lookup Table (<code>Motor</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (£)</span></h3><table class="data-table" id="motorInspectTable"></table></div>
-        <div class="card"><h3>Safety Brake &amp; Shaft Lookup (<code>SafetyB</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (£)</span></h3><table class="data-table" id="sbInspectTable"></table></div>
+        <div class="card"><h3>Endplate Height Lookup (<code>95mm Endplate lookup</code>) <span class="sub">Loaded dynamically from Column A &amp; Column C of Excel</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
+        <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (&pound;)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
+        <div class="card"><h3>Motor Lookup Table (<code>Motors</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="motorInspectTable"></table></div>
+        <div class="card"><h3>Safety Brake &amp; Shaft Lookup (<code>SafetyB</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="sbInspectTable"></table></div>
         <div class="card"><h3>Endplate &amp; U-Channel Pricing (<code>Endplates</code>) <span class="sub">Untick to disable &bull; Flat U-Channel Offset = 60mm + Thickness (3mm / 4mm)</span></h3><table class="data-table" id="endplateInspectTable"></table></div>
-        <div class="card"><h3>Component, Curtain, Guide &amp; Fixing Prices <span class="sub">Untick to disable &bull; Edit Stock Code, Description &amp; Unit Price (£)</span></h3><table class="data-table" id="componentInspectTable"></table></div>
+        <div class="card"><h3>Component, Curtain, Guide &amp; Fixing Prices <span class="sub">Untick to disable &bull; Edit Stock Code, Description &amp; Unit Price (&pound;)</span></h3><table class="data-table" id="componentInspectTable"></table></div>
       </div>
     </div>
 
