@@ -241,7 +241,7 @@
     return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
   }
 
-  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj) {
+  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake) {
     const wM = w / 1000;
     const hM = h / 1000;
     const axleMode = opts.axleOnlyMode || "none";
@@ -249,10 +249,12 @@
     const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
     const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
 
+    // Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
+    const assemblyRate = opts.powderCoated ? 1.9375 : 1.1875;
     let windLockPairs = 0;
     let windLockTime = 0;
-    let assemblyLabel = "Curtain Assembly";
-    let assemblyFormula = `(${slatQty} * 1.1875) + 42`;
+    let assemblyLabel = opts.powderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
+    let assemblyFormula = `(${slatQty} * ${assemblyRate}) + 42`;
 
     if (w >= 4000) {
       let pairs = 4;
@@ -265,13 +267,27 @@
       assemblyFormula += ` + (${windLockPairs} * 2 Wind Locks)`;
     }
 
-    const assemblyTotalTime = (slatQty * 1.1875) + 42 + windLockTime;
+    const assemblyTotalTime = (slatQty * assemblyRate) + 42 + windLockTime;
 
+    // Axle Manufacturing: (Width_m * 4.75) + 40
+    // + 5 min if 230 or 350 Nm motor
+    // + 16 min if safety brake
+    // + 21 min if 5.5" axle (139.7 mm)
     const axleDiaMm = parseFloat(axleSizeRaw) || 0;
-    const isLargeAxle = axleDiaMm >= 139 || (axleObj && /5\.5|6\.|7\.|8\./.test(axleObj.desc || ""));
-    const axleSurcharge = isLargeAxle ? 30 : 0;
-    const axleTime = (wM * 4.75) + 67 + axleSurcharge;
-    const axleFormula = `(${wM.toFixed(2)}m * 4.75) + 67` + (isLargeAxle ? ' + 30 (Axle ≥ 5.5")' : "");
+    const is55Axle = axleDiaMm >= 139 || /139\.7|5\.5/.test(norm(axleSizeRaw)) || (axleObj && /5\.5/.test(axleObj.desc || ""));
+    const motorSurcharge = motorIs230Plus ? 5 : 0;
+    const sbSurcharge = hasSafetyBrake ? 16 : 0;
+    const axleSizeSurcharge = is55Axle ? 21 : 0;
+    const axleTime = (wM * 4.75) + 40 + motorSurcharge + sbSurcharge + axleSizeSurcharge;
+
+    let axleFormula = `(${wM.toFixed(2)}m * 4.75) + 40`;
+    if (motorSurcharge) axleFormula += " + 5 (230/350Nm)";
+    if (sbSurcharge) axleFormula += " + 16 (SB)";
+    if (axleSizeSurcharge) axleFormula += ' + 21 (5.5" Axle)';
+
+    // Guide Manufacturing: (Guide_Height_m * 7) + 37
+    const guideTime = (hM * 7) + 37;
+    const guideFormula = `(${hM.toFixed(2)}m * 7) + 37`;
 
     const allSteps = [
       { name: "Pre-picking",             formula: "18 min",                                   time: 18,                      include: true },
@@ -280,7 +296,7 @@
       { name: "Bottom Slat Manufacture", formula: "15 min",                                   time: 15,                      include: !isAxleOnly },
       { name: "Axle Manufacturing",      formula: axleFormula,                                time: axleTime,                include: !isCurtainOnly },
       { name: "Packing Card",            formula: "10 min",                                   time: 10,                      include: true },
-      { name: "Guide Manufacturing",     formula: `(${hM.toFixed(2)}m * 6.4) + 38`,           time: (hM * 6.4) + 38,         include: !isAxleOnly && !isCurtainOnly },
+      { name: "Guide Manufacturing",     formula: guideFormula,                               time: guideTime,               include: !isAxleOnly && !isCurtainOnly },
       { name: "Packing Accessories",     formula: "38 min",                                   time: 38,                      include: !isAxleOnly && !isCurtainOnly },
       { name: "Dispatch & Load",         formula: "26 min",                                   time: 26,                      include: true }
     ];
@@ -1139,7 +1155,8 @@
     const netCost = bomCost / (1 - mFrac);
     const retailPrice = netCost / (1 - dFrac);
 
-    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj);
+    const hasSafetyBrake = includeSafetyBrake && !!(sbRes && sbRes.sb && sbRes.sbEnabled);
+    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake);
 
     const displayPrice = Evo.state.activePriceView === "net"
       ? netCost
@@ -1150,6 +1167,7 @@
     return {
       valid: true,
       finish,
+      powderCoated: !!opts.powderCoated,
       motorType,
       w, h,
       axleMode,
@@ -1174,7 +1192,7 @@
       axleObj,
       has4InchBarrel,
       connectorQty,
-      sbName: (sbRes && sbRes.sb && sbRes.sbEnabled) ? sbRes.sb.name : `${sbNameRaw} (Disabled)`,
+      sbName: hasSafetyBrake ? sbRes.sb.name : `${sbNameRaw} (Disabled)`,
       sbRes,
       endplateRes,
       plateSize,

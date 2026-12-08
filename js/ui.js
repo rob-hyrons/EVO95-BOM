@@ -23,8 +23,10 @@
   function getOptions() {
     const motorEl = document.getElementById("motorType");
     const mfgRateEl = document.getElementById("mfgHourlyRate");
+    const powderEl = document.getElementById("powderCoated");
     return {
       finish: document.getElementById("finishPlastisol").checked ? "plastisol" : "galv",
+      powderCoated: !!(powderEl && powderEl.checked),
       motorType: motorEl ? motorEl.value : "nrg",
       revealLeft: document.getElementById("revealLeft").checked,
       revealRight: document.getElementById("revealRight").checked,
@@ -71,22 +73,51 @@
     return "";
   }
 
-  function applyFitPage() {
+  function applyTableScale() {
     const wrapper = document.getElementById("matrixWrapper");
     const table = document.getElementById("matrixTable");
+    const zoomResetBtn = document.getElementById("zoomResetBtn");
+    const fitPageBtn = document.getElementById("fitPageBtn");
+    if (!wrapper || !table) return;
+
+    const supportsZoom = "zoom" in document.documentElement.style;
     table.style.zoom = "";
     table.style.transform = "";
-    wrapper.classList.toggle("fit-mode", Evo.state.fitPageActive);
+    table.style.transformOrigin = "";
 
-    if (!Evo.state.fitPageActive) return;
+    let scale = Evo.state.tableZoom || 1;
 
-    const availW = wrapper.clientWidth - 4;
-    const availH = wrapper.clientHeight - 4;
-    const naturalW = table.scrollWidth;
-    const naturalH = table.scrollHeight;
-    if (naturalW > 0 && naturalH > 0) {
-      const scale = Math.min(availW / naturalW, availH / naturalH, 1);
-      table.style.zoom = scale.toFixed(4);
+    if (Evo.state.fitPageActive) {
+      wrapper.classList.add("fit-mode");
+      const availW = wrapper.clientWidth - 6;
+      const availH = wrapper.clientHeight - 6;
+      const naturalW = table.scrollWidth;
+      const naturalH = table.scrollHeight;
+      if (naturalW > 0 && naturalH > 0 && availW > 0 && availH > 0) {
+        scale = Math.max(0.2, Math.min(availW / naturalW, availH / naturalH, 1));
+      } else {
+        scale = 1;
+      }
+      Evo.state.tableZoom = scale;
+    } else {
+      wrapper.classList.remove("fit-mode");
+    }
+
+    if (Math.abs(scale - 1) > 0.001) {
+      if (supportsZoom) {
+        table.style.zoom = scale.toFixed(4);
+      } else {
+        table.style.transformOrigin = "top left";
+        table.style.transform = `scale(${scale.toFixed(4)})`;
+      }
+    }
+
+    if (zoomResetBtn) {
+      zoomResetBtn.textContent = `${Math.round(scale * 100)}%`;
+    }
+    if (fitPageBtn) {
+      fitPageBtn.classList.toggle("btn-active", Evo.state.fitPageActive);
+      fitPageBtn.innerHTML = Evo.state.fitPageActive ? "&#10530; Fit: On" : "&#9974; Fit to Page";
     }
   }
 
@@ -199,7 +230,7 @@
     table.classList.toggle("mfg-mode", Evo.state.activePriceView === "mfg");
     table.appendChild(thead);
     table.appendChild(tbody);
-    applyFitPage();
+    applyTableScale();
 
     if (Evo.state.selectedCell) {
       const updated = Evo.calculateBOM(Evo.state.selectedCell.w, Evo.state.selectedCell.h, opts);
@@ -300,7 +331,7 @@
     const drawer = document.getElementById("bomDrawer");
     const wasHidden = drawer.classList.contains("hidden");
     drawer.classList.remove("hidden");
-    if (wasHidden && Evo.state.fitPageActive) setTimeout(applyFitPage, 20);
+    if (wasHidden && Evo.state.fitPageActive) setTimeout(applyTableScale, 20);
 
     const ep = res.endplateRes;
     const epSummary = res.isCurtainOnly
@@ -311,8 +342,9 @@
 
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " / Powder Coated" : "");
 
-    document.getElementById("drawerTitle").textContent = `Clear Opening: ${res.w} × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
+    document.getElementById("drawerTitle").textContent = `Clear Opening: ${res.w} × ${res.h} mm (${finishLabel} • ${motorLabel})`;
     document.getElementById("drawerSubtitle").textContent =
       `O/All Endplates: ${res.overallEndplatesMm} × ${res.overallHeightMm} mm • Lath: ${res.curtainWidthMm} mm • ${epSummary}` +
       (res.torqueVal ? ` • Torque: ${res.torqueVal} Nm` : "");
@@ -468,7 +500,7 @@
           <div class="stat-card highlight-purple">
             <div class="k">Total Mfg Time</div>
             <div class="v">${res.mfgTimeMin.toFixed(2)} min</div>
-            <div class="sub">${res.mfgHours.toFixed(2)} hours &bull; ${res.slatQty} slats (95mm)</div>
+            <div class="sub">${res.mfgHours.toFixed(2)} hours &bull; ${res.slatQty} slats (${res.powderCoated ? "Powder Coated" : res.finish.toUpperCase()})</div>
           </div>
           <div class="stat-card highlight-amber">
             <div class="k">Manufacturing Cost</div>
@@ -1197,7 +1229,7 @@
   });
 
   // =========================================================================
-  // CSV EXPORTS, TOOLBAR CONTROLS & MATRIX INTERACTIONS
+  // CSV EXPORTS, ZOOM / FIT CONTROLS & MATRIX INTERACTIONS
   // =========================================================================
   document.getElementById("exportGridBtn").addEventListener("click", () => {
     const opts = getOptions();
@@ -1237,6 +1269,7 @@
     const opts = t.opts;
     const drawerState = Evo.state.drawerState;
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " (Powder Coated)" : "");
 
     const activeStdRows = res.lines
       .filter(l => !l.omitted && !drawerState.deselectedKeys.has(l.lineKey))
@@ -1255,8 +1288,8 @@
 
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
     const metaRow = res.isCurtainOnly
-      ? ["Finish", res.finish.toUpperCase(), "Motor Type", motorLabel, "Mode", C.AXLE_MODE_LABELS[res.axleMode], "Clear Opening", `${res.w}mm x ${res.h}mm`, "Curtain Width", `${res.curtainWidthMm}mm`, "Slats", res.slatQty, "Endlocks", `${res.slatQty} + 2 spare`, "Rivets", (res.slatQty + 2) * 2]
-      : ["Finish", res.finish.toUpperCase(), "Motor Type", motorLabel, "Mode", C.AXLE_MODE_LABELS[res.axleMode], "Clear Opening", `${res.w}mm x ${res.h}mm`, "O/All Endplates", `${res.overallEndplatesMm}mm x ${res.overallHeightMm}mm`, "Motor", res.motorName, "Axle", `${res.axleSize} (${axleLenLabel}mm)`, "Safety Brake", res.includeSafetyBrake ? res.sbName : "Excluded"];
+      ? ["Finish", finishLabel, "Motor Type", motorLabel, "Mode", C.AXLE_MODE_LABELS[res.axleMode], "Clear Opening", `${res.w}mm x ${res.h}mm`, "Curtain Width", `${res.curtainWidthMm}mm`, "Slats", res.slatQty, "Endlocks", `${res.slatQty} + 2 spare`, "Rivets", (res.slatQty + 2) * 2]
+      : ["Finish", finishLabel, "Motor Type", motorLabel, "Mode", C.AXLE_MODE_LABELS[res.axleMode], "Clear Opening", `${res.w}mm x ${res.h}mm`, "O/All Endplates", `${res.overallEndplatesMm}mm x ${res.overallHeightMm}mm`, "Motor", res.motorName, "Axle", `${res.axleSize} (${axleLenLabel}mm)`, "Safety Brake", res.includeSafetyBrake ? res.sbName : "Excluded"];
 
     const rows = [
       metaRow,
@@ -1277,13 +1310,43 @@
   });
 
   const fitPageBtn = document.getElementById("fitPageBtn");
-  fitPageBtn.addEventListener("click", () => {
-    Evo.state.fitPageActive = !Evo.state.fitPageActive;
-    fitPageBtn.classList.toggle("btn-active", Evo.state.fitPageActive);
-    fitPageBtn.innerHTML = Evo.state.fitPageActive ? "&#10530; 100% View" : "&#9974; Fit Page";
-    applyFitPage();
-  });
-  window.addEventListener("resize", () => { if (Evo.state.fitPageActive) applyFitPage(); });
+  const zoomOutBtn = document.getElementById("zoomOutBtn");
+  const zoomInBtn = document.getElementById("zoomInBtn");
+  const zoomResetBtn = document.getElementById("zoomResetBtn");
+
+  if (fitPageBtn) {
+    fitPageBtn.addEventListener("click", () => {
+      Evo.state.fitPageActive = !Evo.state.fitPageActive;
+      if (!Evo.state.fitPageActive) {
+        Evo.state.tableZoom = 1;
+      }
+      applyTableScale();
+    });
+  }
+  if (zoomOutBtn) {
+    zoomOutBtn.addEventListener("click", () => {
+      const cur = Evo.state.tableZoom || 1;
+      Evo.state.fitPageActive = false;
+      Evo.state.tableZoom = Math.max(0.2, Number((cur - 0.1).toFixed(2)));
+      applyTableScale();
+    });
+  }
+  if (zoomInBtn) {
+    zoomInBtn.addEventListener("click", () => {
+      const cur = Evo.state.tableZoom || 1;
+      Evo.state.fitPageActive = false;
+      Evo.state.tableZoom = Math.min(2.0, Number((cur + 0.1).toFixed(2)));
+      applyTableScale();
+    });
+  }
+  if (zoomResetBtn) {
+    zoomResetBtn.addEventListener("click", () => {
+      Evo.state.fitPageActive = false;
+      Evo.state.tableZoom = 1;
+      applyTableScale();
+    });
+  }
+  window.addEventListener("resize", () => { if (Evo.state.fitPageActive) applyTableScale(); });
 
   const customToggle = document.getElementById("customSizeToggle");
   const customBox = document.getElementById("customSizeBox");
@@ -1405,7 +1468,7 @@
     renderMatrix();
   });
 
-  ["motorType", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
+  ["motorType", "powderCoated", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("change", renderMatrix);
@@ -1428,7 +1491,7 @@
     Evo.state.selectedCell = null;
     Evo.state.drawerState = { cellKey: null, deselectedKeys: new Set(), customLines: [] };
     document.querySelectorAll("table.matrix td.selected").forEach(el => el.classList.remove("selected"));
-    if (Evo.state.fitPageActive) setTimeout(applyFitPage, 20);
+    if (Evo.state.fitPageActive) setTimeout(applyTableScale, 20);
   });
 
   const matrixTable = document.getElementById("matrixTable");
@@ -1458,6 +1521,7 @@
       const ep = res.endplateRes;
       const opts = getOptions();
       const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
+      const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " / PC" : "");
       const modeLine = res.isPartialBuild ? `<div>Mode: <strong>${C.AXLE_MODE_LABELS[res.axleMode]}</strong></div>` : "";
       const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
       const detailLines = res.isCurtainOnly
@@ -1467,7 +1531,7 @@
            <div>Axle: <strong>${escapeHtml(res.axleSize)}</strong> @ ${axleLenLabel} mm ${res.has4InchBarrel ? "(4\" collars)" : "(no collars)"}</div>
            <div>${res.includeEndplates ? `EP: <strong>${ep.size}mm</strong> (L:${ep.left.offsetMm}/${ep.left.style}, R:${ep.right.offsetMm}/${ep.right.style})` : "Endplates: <strong>Excluded</strong>"}${!res.isAxleOnly ? ` &bull; Lath: <strong>${res.slatQty} slats</strong> @ ${res.curtainWidthMm} mm` : ""}</div>`;
       tooltip.innerHTML = `
-        <div class="tt-title">C/O: ${res.w} &times; ${res.h} mm (${res.finish.toUpperCase()} &bull; O/All EP: ${res.overallEndplatesMm} &times; ${res.overallHeightMm})</div>
+        <div class="tt-title">C/O: ${res.w} &times; ${res.h} mm (${finishLabel} &bull; O/All EP: ${res.overallEndplatesMm} &times; ${res.overallHeightMm})</div>
         ${modeLine}
         <div class="tt-price">
           BOM: ${fmtGBP(res.bomCost, false)} &bull; Net: ${fmtGBP(res.netCost, false)} &bull; Retail: ${fmtGBP(res.retailPrice, false)}
