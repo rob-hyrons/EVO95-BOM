@@ -128,8 +128,9 @@
       m6CskScrewCode: "WI166WS",
       m6CskScrewDesc: "M6 X 20 CSK Sckt head screws BZP",
       m6CskScrewPrice: 0.03,
-      m6CskScrewEnabled: true
+      m6CskScrewEnabled: true,
 	  
+	  plastisolLathCode: "CS950P1",
 	  plastisolLathDesc: "95mm WM Plastisol",
       plastisolLathPricePerM: 3.15,
       plastisolLathEnabled: true,
