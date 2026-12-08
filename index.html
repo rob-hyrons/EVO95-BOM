@@ -71,6 +71,10 @@
         <input type="checkbox" id="finishPlastisol" />
         PLASTISOL
       </label>
+      <label class="checkbox-label" title="Powder Coated Curtain: Uses (Slats × 1.9375) + 42 min for Curtain Assembly manufacturing time">
+        <input type="checkbox" id="powderCoated" />
+        Powder Coated
+      </label>
     </div>
 
     <div class="divider"></div>
@@ -186,6 +190,8 @@
                 <td>
                   <strong>95mm Industrial (Galv / Plastisol):</strong><br>
                   <span class="formula-box">(Slats * 1.1875) + 42</span><br>
+                  <strong>95mm Industrial (Powder Coated):</strong><br>
+                  <span class="formula-box">(Slats * 1.9375) + 42</span><br>
                   <strong>Wind Locks (if Width &ge; 4000 mm):</strong><br>
                   <span class="formula-box">Pairs = (4 + ceil((Slats - 8) / 8)) - 1</span><br>
                   <span class="formula-box">Time = Pairs * 2 min</span>
@@ -195,12 +201,14 @@
               <tr>
                 <td>Axle Manufacturing</td>
                 <td>
-                  <span class="formula-box">(Width_m * 4.75) + 67</span><br>
-                  <span class="formula-box">+ 30 min if Axle &ge; 5.5" (139.7mm+)</span>
+                  <span class="formula-box">(Width_m * 4.75) + 40</span><br>
+                  <span class="formula-box">+ 5 min if 230 or 350 Nm Motor</span><br>
+                  <span class="formula-box">+ 16 min if Safety Brake</span><br>
+                  <span class="formula-box">+ 21 min if 5.5&quot; Axle (139.7 mm)</span>
                 </td>
               </tr>
               <tr><td>Packing Card</td><td><span class="formula-box">10 min</span></td></tr>
-              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Height_m * 6.4) + 38</span></td></tr>
+              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Guide_Height_m * 7) + 37</span></td></tr>
               <tr><td>Packing Accessories</td><td><span class="formula-box">38 min</span></td></tr>
               <tr><td>Dispatch &amp; Load</td><td><span class="formula-box">26 min</span></td></tr>
             </tbody>
