@@ -5,6 +5,10 @@
   const norm = Evo.norm;
   const C = Evo.CONSTANTS;
 
+  function normMotor(s) {
+    return norm(String(s || "").replace(/[®™Â]/g, "").replace(/\u00a0/g, " "));
+  }
+
   function is4InchBarrel(axleSize) {
     const n = norm(axleSize);
     return /^102\b/.test(n) || n.includes('4"');
@@ -66,11 +70,11 @@
   function resolveMotor(motorName) {
     const appData = Evo.state.appData;
     if (!motorName || motorName === "---" || motorName === "-") return null;
-    const target = norm(motorName);
+    const target = normMotor(motorName);
     const exact = appData.motors.find(m =>
-      norm(m.lookupName || "") === target ||
-      norm(m.name || "") === target ||
-      norm(m.code || "") === target
+      normMotor(m.lookupName || "") === target ||
+      normMotor(m.name || "") === target ||
+      normMotor(m.code || "") === target
     );
     if (!exact) return null;
     if (exact.enabled !== false) return exact;
@@ -237,6 +241,71 @@
     return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
   }
 
+  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj) {
+    const wM = w / 1000;
+    const hM = h / 1000;
+    const axleMode = opts.axleOnlyMode || "none";
+    const isCurtainOnly = axleMode === "curtain_only";
+    const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
+    const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
+
+    let windLockPairs = 0;
+    let windLockTime = 0;
+    let assemblyLabel = "Curtain Assembly";
+    let assemblyFormula = `(${slatQty} * 1.1875) + 42`;
+
+    if (w >= 4000) {
+      let pairs = 4;
+      if (slatQty > 8) {
+        pairs += Math.ceil((slatQty - 8) / 8);
+      }
+      windLockPairs = Math.max(0, pairs - 1);
+      windLockTime = windLockPairs * 2;
+      assemblyLabel += ` (incl. ${windLockPairs} Wind Lock pairs)`;
+      assemblyFormula += ` + (${windLockPairs} * 2 Wind Locks)`;
+    }
+
+    const assemblyTotalTime = (slatQty * 1.1875) + 42 + windLockTime;
+
+    const axleDiaMm = parseFloat(axleSizeRaw) || 0;
+    const isLargeAxle = axleDiaMm >= 139 || (axleObj && /5\.5|6\.|7\.|8\./.test(axleObj.desc || ""));
+    const axleSurcharge = isLargeAxle ? 30 : 0;
+    const axleTime = (wM * 4.75) + 67 + axleSurcharge;
+    const axleFormula = `(${wM.toFixed(2)}m * 4.75) + 67` + (isLargeAxle ? ' + 30 (Axle ≥ 5.5")' : "");
+
+    const allSteps = [
+      { name: "Pre-picking",             formula: "18 min",                                   time: 18,                      include: true },
+      { name: "Slat Cutting",            formula: `(${slatQty} * ${wM.toFixed(2)}m) * 0.224`, time: (slatQty * wM) * 0.224,  include: !isAxleOnly },
+      { name: assemblyLabel,             formula: assemblyFormula,                            time: assemblyTotalTime,       include: !isAxleOnly },
+      { name: "Bottom Slat Manufacture", formula: "15 min",                                   time: 15,                      include: !isAxleOnly },
+      { name: "Axle Manufacturing",      formula: axleFormula,                                time: axleTime,                include: !isCurtainOnly },
+      { name: "Packing Card",            formula: "10 min",                                   time: 10,                      include: true },
+      { name: "Guide Manufacturing",     formula: `(${hM.toFixed(2)}m * 6.4) + 38`,           time: (hM * 6.4) + 38,         include: !isAxleOnly && !isCurtainOnly },
+      { name: "Packing Accessories",     formula: "38 min",                                   time: 38,                      include: !isAxleOnly && !isCurtainOnly },
+      { name: "Dispatch & Load",         formula: "26 min",                                   time: 26,                      include: true }
+    ];
+
+    const breakdown = allSteps
+      .filter(s => s.include)
+      .map(s => ({
+        name: s.name,
+        formula: s.formula,
+        time: s.time,
+        cost: (s.time / 60) * hourlyRate
+      }));
+
+    const totalTimeMin = breakdown.reduce((sum, s) => sum + s.time, 0);
+    const totalCost = (totalTimeMin / 60) * hourlyRate;
+
+    return {
+      totalTimeMin,
+      totalHours: totalTimeMin / 60,
+      totalCost,
+      hourlyRate,
+      breakdown
+    };
+  }
+
   Evo.getMainGridHeights = function () {
     const ranges = Evo.state.appData.endplateRanges;
     if (!ranges || !ranges.length) return [];
@@ -331,9 +400,9 @@
 
     const motorObj = resolveMotor(motorNameRaw);
     const rawMotorObj = appData.motors.find(m =>
-      norm(m.lookupName || "") === norm(motorNameRaw) ||
-      norm(m.name || "") === norm(motorNameRaw) ||
-      norm(m.code || "") === norm(motorNameRaw)
+      normMotor(m.lookupName || "") === normMotor(motorNameRaw) ||
+      normMotor(m.name || "") === normMotor(motorNameRaw) ||
+      normMotor(m.code || "") === normMotor(motorNameRaw)
     ) || null;
     const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
 
@@ -1070,9 +1139,13 @@
     const netCost = bomCost / (1 - mFrac);
     const retailPrice = netCost / (1 - dFrac);
 
+    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj);
+
     const displayPrice = Evo.state.activePriceView === "net"
       ? netCost
-      : (Evo.state.activePriceView === "retail" ? retailPrice : bomCost);
+      : (Evo.state.activePriceView === "retail"
+          ? retailPrice
+          : (Evo.state.activePriceView === "mfg" ? mfg.totalTimeMin : bomCost));
 
     return {
       valid: true,
@@ -1115,6 +1188,11 @@
       netCost,
       retailPrice,
       displayPrice,
+      mfgTimeMin: mfg.totalTimeMin,
+      mfgHours: mfg.totalHours,
+      mfgCost: mfg.totalCost,
+      mfgRatePerHr: mfg.hourlyRate,
+      mfgBreakdown: mfg.breakdown,
       lines
     };
   };

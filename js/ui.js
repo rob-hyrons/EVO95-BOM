@@ -22,6 +22,7 @@
 
   function getOptions() {
     const motorEl = document.getElementById("motorType");
+    const mfgRateEl = document.getElementById("mfgHourlyRate");
     return {
       finish: document.getElementById("finishPlastisol").checked ? "plastisol" : "galv",
       motorType: motorEl ? motorEl.value : "nrg",
@@ -34,7 +35,8 @@
       includeWaste: true,
       roundPounds: false,
       marginPct: parseFloat(document.getElementById("marginPct").value) || 0,
-      discountPct: parseFloat(document.getElementById("discountPct").value) || 0
+      discountPct: parseFloat(document.getElementById("discountPct").value) || 0,
+      mfgHourlyRate: mfgRateEl ? (mfgRateEl.value === "" ? 0 : (parseFloat(mfgRateEl.value) || 0)) : 14
     };
   }
 
@@ -178,7 +180,11 @@
           td.className = "na";
           td.textContent = "---";
         } else {
-          td.textContent = fmtGBP(res.displayPrice, opts.roundPounds);
+          if (Evo.state.activePriceView === "mfg") {
+            td.textContent = `${Math.round(res.mfgTimeMin)}m / ${fmtGBP(res.mfgCost, false)}`;
+          } else {
+            td.textContent = fmtGBP(res.displayPrice, opts.roundPounds);
+          }
           td.className = motorTierClass(res.motorName, res.motorObj);
           if (Evo.state.selectedCell && Evo.state.selectedCell.w === res.w && Evo.state.selectedCell.h === res.h) {
             td.classList.add("selected");
@@ -190,6 +196,7 @@
     });
 
     table.innerHTML = "";
+    table.classList.toggle("mfg-mode", Evo.state.activePriceView === "mfg");
     table.appendChild(thead);
     table.appendChild(tbody);
     applyFitPage();
@@ -206,7 +213,7 @@
   }
 
   // =========================================================================
-  // BOM DRAWER
+  // BOM & MANUFACTURING TIME DRAWER
   // =========================================================================
   function computeDrawerTotals() {
     const selectedCell = Evo.state.selectedCell;
@@ -242,6 +249,7 @@
   function refreshDrawerTotalsUI() {
     const t = computeDrawerTotals();
     if (!t) return;
+    const res = Evo.state.selectedCell.result;
     const bomValEl = document.getElementById("sumBomVal");
     if (bomValEl) {
       bomValEl.textContent = fmtGBP(t.bomCost, false);
@@ -250,8 +258,16 @@
       document.getElementById("sumNetSub").textContent = `Profit: ${fmtGBP(t.netCost - t.bomCost, false)}`;
       document.getElementById("sumRetVal").textContent = fmtGBP(t.retailPrice, false);
       document.getElementById("sumRetSub").textContent = `Less ${t.opts.discountPct}% = ${fmtGBP(t.netCost, false)}`;
+
+      const matMfgEl = document.getElementById("sumMatPlusMfgVal");
+      const matMfgSubEl = document.getElementById("sumMatPlusMfgSub");
+      if (matMfgEl && res) {
+        matMfgEl.textContent = fmtGBP(t.bomCost + res.mfgCost, false);
+        matMfgSubEl.textContent = `BOM: ${fmtGBP(t.bomCost, false)} + Mfg: ${fmtGBP(res.mfgCost, false)}`;
+      }
+
       document.getElementById("drawerFooterNote").textContent =
-        `BOM: ${fmtGBP(t.bomCost, false)} | Net: ${fmtGBP(t.netCost, false)} | Retail: ${fmtGBP(t.retailPrice, false)}`;
+        `BOM: ${fmtGBP(t.bomCost, false)} | Net: ${fmtGBP(t.netCost, false)} | Mfg: ${res.mfgTimeMin.toFixed(1)}m (${fmtGBP(res.mfgCost, false)})`;
     }
   }
 
@@ -358,76 +374,134 @@
       `;
     }
 
+    const showMfgTab = Evo.state.activePriceView === "mfg";
+    const mfgRowsHtml = (res.mfgBreakdown || []).map(s => `
+      <tr>
+        <td><strong>${escapeHtml(s.name)}</strong></td>
+        <td><span class="formula-box">${escapeHtml(s.formula)}</span></td>
+        <td class="num">${s.time.toFixed(2)} min</td>
+        <td class="num"><strong>${fmtGBP(s.cost, false)}</strong></td>
+      </tr>
+    `).join("");
+
     const body = document.getElementById("drawerBody");
     body.innerHTML = `
       ${modeBanner}
-      <div class="summary-grid">
-        <div class="stat-card highlight">
-          <div class="k">BOM Cost</div>
-          <div class="v" id="sumBomVal">${fmtGBP(res.bomCost, false)}</div>
-          <div class="sub" id="sumBomSub">Mat: ${fmtGBP(res.materialTotal, false)} &bull; Waste: ${fmtGBP(res.wasteTotal, false)}</div>
-        </div>
-        <div class="stat-card highlight-green">
-          <div class="k">Net Cost (${opts.marginPct}% Margin)</div>
-          <div class="v" id="sumNetVal">${fmtGBP(res.netCost, false)}</div>
-          <div class="sub" id="sumNetSub">Profit: ${fmtGBP(res.netCost - res.bomCost, false)}</div>
-        </div>
-        <div class="stat-card highlight-amber">
-          <div class="k">Retail Price (${opts.discountPct}% Disc.)</div>
-          <div class="v" id="sumRetVal">${fmtGBP(res.retailPrice, false)}</div>
-          <div class="sub" id="sumRetSub">Less ${opts.discountPct}% = ${fmtGBP(res.netCost, false)}</div>
-        </div>
-        ${techCardsHtml}
+      <div class="drawer-tabs">
+        <button type="button" class="drawer-tab-btn ${!showMfgTab ? "active" : ""}" data-drawer-pane="drawerBomPane">Materials BOM</button>
+        <button type="button" class="drawer-tab-btn ${showMfgTab ? "active" : ""}" data-drawer-pane="drawerMfgPane">Mfg Time &amp; Cost</button>
       </div>
 
-      <table class="bom-table" id="bomLinesTable">
-        <thead>
-          <tr>
-            <th class="cb-cell" title="Include/Exclude line from BOM total">&#10003;</th>
-            <th>Code</th>
-            <th>Description</th>
-            <th class="num">Qty</th>
-            <th class="num">Len</th>
-            <th class="num">Mat (&pound;)</th>
-            <th class="num">Waste (&pound;)</th>
-            <th class="num">Total (&pound;)</th>
-            <th>Rule</th>
-            <th>Waste Rule</th>
-          </tr>
-        </thead>
-        <tbody id="bomLinesTbody">
-          ${res.lines.map(l => {
-            const isDeselected = Evo.state.drawerState.deselectedKeys.has(l.lineKey);
-            const cls = l.omitted
-              ? "omitted-row"
-              : ((isDeselected ? "deselected-row " : "") + (l.rowTypeClass || ""));
-            const wPillClass = l.waste > 0 ? "pill-waste" : "pill-f";
-            const checkedAttr = (!l.omitted && !isDeselected) ? "checked" : "";
-            const disabledAttr = l.omitted ? "disabled" : "";
-            return `
-              <tr class="${cls}">
-                <td class="cb-cell"><input type="checkbox" class="bom-line-cb" data-line-key="${escapeHtml(l.lineKey)}" ${checkedAttr} ${disabledAttr} /></td>
-                <td><code>${escapeHtml(l.code || "-")}</code></td>
-                <td>${escapeHtml(l.desc)}</td>
-                <td class="num">${l.qty}</td>
-                <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
-                <td class="num">${l.matCost.toFixed(2)}</td>
-                <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
-                <td class="num"><strong>${l.lineTotal.toFixed(2)}</strong></td>
-                <td><span class="pill ${l.ruleClass}">${escapeHtml(l.ruleTag)}</span></td>
-                <td><span class="pill ${wPillClass}">${escapeHtml(l.wasteRule)}</span></td>
-              </tr>
-            `;
-          }).join("")}
-          ${Evo.state.drawerState.customLines.map(cl => renderCustomBomRowHtml(cl)).join("")}
-        </tbody>
-      </table>
+      <div id="drawerBomPane" class="drawer-pane ${!showMfgTab ? "active" : ""}">
+        <div class="summary-grid">
+          <div class="stat-card highlight">
+            <div class="k">BOM Cost</div>
+            <div class="v" id="sumBomVal">${fmtGBP(res.bomCost, false)}</div>
+            <div class="sub" id="sumBomSub">Mat: ${fmtGBP(res.materialTotal, false)} &bull; Waste: ${fmtGBP(res.wasteTotal, false)}</div>
+          </div>
+          <div class="stat-card highlight-green">
+            <div class="k">Net Cost (${opts.marginPct}% Margin)</div>
+            <div class="v" id="sumNetVal">${fmtGBP(res.netCost, false)}</div>
+            <div class="sub" id="sumNetSub">Profit: ${fmtGBP(res.netCost - res.bomCost, false)}</div>
+          </div>
+          <div class="stat-card highlight-amber">
+            <div class="k">Retail Price (${opts.discountPct}% Disc.)</div>
+            <div class="v" id="sumRetVal">${fmtGBP(res.retailPrice, false)}</div>
+            <div class="sub" id="sumRetSub">Less ${opts.discountPct}% = ${fmtGBP(res.netCost, false)}</div>
+          </div>
+          ${techCardsHtml}
+        </div>
 
-      <div class="bom-add-bar">
-        <button type="button" class="btn btn-primary" id="addCustomBomLineBtn">
-          <span style="font-size:15px;font-weight:700;line-height:1;">+</span> Add Custom Line
-        </button>
-        <span style="font-size:11px;color:var(--text-muted);">Untick any row above to exclude it from this BOM total, or add custom items here.</span>
+        <table class="bom-table" id="bomLinesTable">
+          <thead>
+            <tr>
+              <th class="cb-cell" title="Include/Exclude line from BOM total">&#10003;</th>
+              <th>Code</th>
+              <th>Description</th>
+              <th class="num">Qty</th>
+              <th class="num">Len</th>
+              <th class="num">Mat (&pound;)</th>
+              <th class="num">Waste (&pound;)</th>
+              <th class="num">Total (&pound;)</th>
+              <th>Rule</th>
+              <th>Waste Rule</th>
+            </tr>
+          </thead>
+          <tbody id="bomLinesTbody">
+            ${res.lines.map(l => {
+              const isDeselected = Evo.state.drawerState.deselectedKeys.has(l.lineKey);
+              const cls = l.omitted
+                ? "omitted-row"
+                : ((isDeselected ? "deselected-row " : "") + (l.rowTypeClass || ""));
+              const wPillClass = l.waste > 0 ? "pill-waste" : "pill-f";
+              const checkedAttr = (!l.omitted && !isDeselected) ? "checked" : "";
+              const disabledAttr = l.omitted ? "disabled" : "";
+              return `
+                <tr class="${cls}">
+                  <td class="cb-cell"><input type="checkbox" class="bom-line-cb" data-line-key="${escapeHtml(l.lineKey)}" ${checkedAttr} ${disabledAttr} /></td>
+                  <td><code>${escapeHtml(l.code || "-")}</code></td>
+                  <td>${escapeHtml(l.desc)}</td>
+                  <td class="num">${l.qty}</td>
+                  <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
+                  <td class="num">${l.matCost.toFixed(2)}</td>
+                  <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
+                  <td class="num"><strong>${l.lineTotal.toFixed(2)}</strong></td>
+                  <td><span class="pill ${l.ruleClass}">${escapeHtml(l.ruleTag)}</span></td>
+                  <td><span class="pill ${wPillClass}">${escapeHtml(l.wasteRule)}</span></td>
+                </tr>
+              `;
+            }).join("")}
+            ${Evo.state.drawerState.customLines.map(cl => renderCustomBomRowHtml(cl)).join("")}
+          </tbody>
+        </table>
+
+        <div class="bom-add-bar">
+          <button type="button" class="btn btn-primary" id="addCustomBomLineBtn">
+            <span style="font-size:15px;font-weight:700;line-height:1;">+</span> Add Custom Line
+          </button>
+          <span style="font-size:11px;color:var(--text-muted);">Untick any row above to exclude it from this BOM total, or add custom items here.</span>
+        </div>
+      </div>
+
+      <div id="drawerMfgPane" class="drawer-pane ${showMfgTab ? "active" : ""}">
+        <div class="summary-grid">
+          <div class="stat-card highlight-purple">
+            <div class="k">Total Mfg Time</div>
+            <div class="v">${res.mfgTimeMin.toFixed(2)} min</div>
+            <div class="sub">${res.mfgHours.toFixed(2)} hours &bull; ${res.slatQty} slats (95mm)</div>
+          </div>
+          <div class="stat-card highlight-amber">
+            <div class="k">Manufacturing Cost</div>
+            <div class="v">${fmtGBP(res.mfgCost, false)}</div>
+            <div class="sub">Rate: ${fmtGBP(res.mfgRatePerHr, false)} / hr</div>
+          </div>
+          <div class="stat-card highlight-green">
+            <div class="k">Materials + Mfg Cost</div>
+            <div class="v" id="sumMatPlusMfgVal">${fmtGBP(res.bomCost + res.mfgCost, false)}</div>
+            <div class="sub" id="sumMatPlusMfgSub">BOM: ${fmtGBP(res.bomCost, false)} + Mfg: ${fmtGBP(res.mfgCost, false)}</div>
+          </div>
+        </div>
+
+        <table class="bom-table">
+          <thead>
+            <tr>
+              <th>Process</th>
+              <th>Formula (95mm Industrial)</th>
+              <th class="num">Time (min)</th>
+              <th class="num">Cost (&pound;)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${mfgRowsHtml}
+          </tbody>
+          <tfoot>
+            <tr style="background:#f8fafc;font-weight:700;border-top:2px solid #94a3b8;">
+              <td colspan="2">Total Manufacturing Time &amp; Cost</td>
+              <td class="num">${res.mfgTimeMin.toFixed(2)} min</td>
+              <td class="num">${fmtGBP(res.mfgCost, false)}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
     `;
 
@@ -487,6 +561,16 @@
   });
 
   drawerBodyEl.addEventListener("click", e => {
+    const dTab = e.target.closest(".drawer-tab-btn");
+    if (dTab) {
+      drawerBodyEl.querySelectorAll(".drawer-tab-btn").forEach(b => b.classList.remove("active"));
+      drawerBodyEl.querySelectorAll(".drawer-pane").forEach(p => p.classList.remove("active"));
+      dTab.classList.add("active");
+      const pane = document.getElementById(dTab.dataset.drawerPane);
+      if (pane) pane.classList.add("active");
+      return;
+    }
+
     if (e.target.closest("#addCustomBomLineBtn")) {
       const cl = { id: Evo.state.nextCustomId++, enabled: true, code: "", desc: "", qty: 1, cost: 0 };
       Evo.state.drawerState.customLines.push(cl);
@@ -1124,14 +1208,22 @@
     }
     const viewLabel = Evo.state.activePriceView === "net"
       ? "net-cost"
-      : (Evo.state.activePriceView === "retail" ? "retail-price" : "bom-cost");
+      : (Evo.state.activePriceView === "retail"
+          ? "retail-price"
+          : (Evo.state.activePriceView === "mfg" ? "mfg-time-cost" : "bom-cost"));
     const modeSuffix = opts.axleOnlyMode !== "none" ? `-${opts.axleOnlyMode}` : "";
     const header = ["Height \\ Width (mm)", ...C.GRID_WIDTHS];
     const rows = [header];
     Evo.state.currentGrid.forEach((row, hi) => {
       rows.push([
         gridHeights[hi],
-        ...row.map(res => res.valid ? res.displayPrice.toFixed(2) : "---")
+        ...row.map(res => {
+          if (!res.valid) return "---";
+          if (Evo.state.activePriceView === "mfg") {
+            return `${res.mfgTimeMin.toFixed(2)} min / £${res.mfgCost.toFixed(2)}`;
+          }
+          return res.displayPrice.toFixed(2);
+        })
       ]);
     });
     Evo.downloadCSV(`roller-shutter-${opts.finish}-${opts.motorType}-${viewLabel}${modeSuffix}.csv`, rows);
@@ -1157,6 +1249,10 @@
         return [cl.code, cl.desc, cl.qty, "", lineTot.toFixed(2), "0.00", lineTot.toFixed(2), "Custom", "No waste"];
       });
 
+    const mfgCsvRows = (res.mfgBreakdown || []).map(s => [
+      s.name, s.formula, s.time.toFixed(2) + " min", s.cost.toFixed(2)
+    ]);
+
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
     const metaRow = res.isCurtainOnly
       ? ["Finish", res.finish.toUpperCase(), "Motor Type", motorLabel, "Mode", C.AXLE_MODE_LABELS[res.axleMode], "Clear Opening", `${res.w}mm x ${res.h}mm`, "Curtain Width", `${res.curtainWidthMm}mm`, "Slats", res.slatQty, "Endlocks", `${res.slatQty} + 2 spare`, "Rivets", (res.slatQty + 2) * 2]
@@ -1164,13 +1260,18 @@
 
     const rows = [
       metaRow,
-      ["BOM Cost", t.bomCost.toFixed(2), `Net Cost (${opts.marginPct}% Margin)`, t.netCost.toFixed(2), `Retail Price (${opts.discountPct}% Disc)`, t.retailPrice.toFixed(2)],
+      ["BOM Cost", t.bomCost.toFixed(2), `Net Cost (${opts.marginPct}% Margin)`, t.netCost.toFixed(2), `Retail Price (${opts.discountPct}% Disc)`, t.retailPrice.toFixed(2), "Mfg Time (min)", res.mfgTimeMin.toFixed(2), "Mfg Cost (£)", res.mfgCost.toFixed(2)],
       [],
       ["Stock Code", "Description", "Qty", "Length (mm)", "Material (£)", "Waste (£)", "Total (£)", "Rule", "Waste Rule"],
       ...activeStdRows,
       ...activeCustomRows,
       [],
-      ["", "", "", "TOTALS", t.matTotal.toFixed(2), t.wasteTotal.toFixed(2), t.bomCost.toFixed(2), "", ""]
+      ["", "", "", "TOTALS", t.matTotal.toFixed(2), t.wasteTotal.toFixed(2), t.bomCost.toFixed(2), "", ""],
+      [],
+      ["MANUFACTURING TIME BREAKDOWN", `Rate: £${res.mfgRatePerHr.toFixed(2)}/hr`],
+      ["Process", "Formula", "Time (min)", "Cost (£)"],
+      ...mfgCsvRows,
+      ["TOTAL MFG", "", res.mfgTimeMin.toFixed(2) + " min", res.mfgCost.toFixed(2)]
     ];
     Evo.downloadCSV(`BOM-${res.finish}-${res.motorType}-${res.w}x${res.h}${res.isPartialBuild ? "-" + res.axleMode : ""}.csv`, rows);
   });
@@ -1304,7 +1405,7 @@
     renderMatrix();
   });
 
-  ["motorType", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "marginPct", "discountPct"].forEach(id => {
+  ["motorType", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("change", renderMatrix);
@@ -1371,12 +1472,15 @@
         <div class="tt-price">
           BOM: ${fmtGBP(res.bomCost, false)} &bull; Net: ${fmtGBP(res.netCost, false)} &bull; Retail: ${fmtGBP(res.retailPrice, false)}
         </div>
+        <div style="color:#c4b5fd;font-family:var(--mono);font-size:11.5px;margin-bottom:4px;">
+          Mfg: ${res.mfgTimeMin.toFixed(1)} min (${res.mfgHours.toFixed(2)}h) &bull; ${fmtGBP(res.mfgCost, false)}
+        </div>
         ${detailLines}
       `;
     }
     tooltip.style.display = "block";
     tooltip.style.left = Math.min(window.innerWidth - 350, e.clientX + 14) + "px";
-    tooltip.style.top = Math.min(window.innerHeight - 170, e.clientY + 14) + "px";
+    tooltip.style.top = Math.min(window.innerHeight - 190, e.clientY + 14) + "px";
   });
 
   matrixTable.addEventListener("mouseleave", () => {
