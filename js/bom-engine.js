@@ -1,0 +1,1008 @@
+(function (global) {
+  "use strict";
+
+  const Evo = global.EvoBOM;
+  const norm = Evo.norm;
+  const C = Evo.CONSTANTS;
+
+  function is4InchBarrel(axleSize) {
+    const n = norm(axleSize);
+    return /^102\b/.test(n) || n.includes('4"');
+  }
+
+  function mapAxleSizeToSB(axleSize) {
+    const n = norm(axleSize);
+    if (n.includes("102") && n.includes("1.5")) return '4" 16';
+    if (n.includes("102") && n.includes("3"))   return '4" 10';
+    if (n.includes("127"))                      return '5" 10';
+    if (n.includes("139.7"))                    return '5.5" 6swg';
+    return axleSize;
+  }
+
+  function lookupChartValue(dataset, w, h) {
+    if (!dataset || !dataset.widths || !dataset.widths.length || !dataset.heights || !dataset.heights.length || !dataset.rows.length) {
+      return "";
+    }
+    const chartW = Math.ceil(w / 100) * 100;
+    const chartH = Math.ceil(h / 100) * 100;
+    const minW = dataset.widths[0];
+    const maxW = dataset.widths[dataset.widths.length - 1];
+    const minH = dataset.heights[0];
+    const maxH = dataset.heights[dataset.heights.length - 1];
+
+    if (chartW > maxW || chartH > maxH) return "";
+    const targetW = Math.max(minW, chartW);
+    const targetH = Math.max(minH, chartH);
+
+    let wIdx = dataset.widths.indexOf(targetW);
+    if (wIdx < 0) wIdx = dataset.widths.findIndex(x => x >= targetW);
+    let hIdx = dataset.heights.indexOf(targetH);
+    if (hIdx < 0) hIdx = dataset.heights.findIndex(x => x >= targetH);
+
+    if (wIdx < 0 || hIdx < 0 || !dataset.rows[hIdx]) return "";
+    return dataset.rows[hIdx][wIdx] ?? "";
+  }
+
+  function resolveAxle(axleSize, requiredLengthMm) {
+    const appData = Evo.state.appData;
+    if (!axleSize) return null;
+    const matches = appData.axles.filter(
+      a => a.enabled !== false && norm(a.lookupSize || a.size) === norm(axleSize)
+    );
+    if (!matches.length) return null;
+    const reqM = requiredLengthMm / 1000;
+    const fitting = matches.filter(a => a.barLenM >= reqM).sort((a, b) => a.barLenM - b.barLenM);
+    if (fitting.length) return fitting[0];
+    return matches.slice().sort((a, b) => b.barLenM - a.barLenM)[0];
+  }
+
+  function resolveMotor(motorName) {
+    const appData = Evo.state.appData;
+    if (!motorName || motorName === "---" || motorName === "-") return null;
+    const target = norm(motorName);
+    const exact = appData.motors.find(m => norm(m.lookupName || m.name) === target || norm(m.name) === target);
+    if (!exact) return null;
+    if (exact.enabled !== false) return exact;
+    const sameTier = appData.motors
+      .filter(m => m.enabled !== false && m.tMax === exact.tMax)
+      .sort((a, b) => a.price - b.price);
+    return sameTier.length ? sameTier[0] : null;
+  }
+
+  function resolveSafetyBrake(sbName, axleSize) {
+    const appData = Evo.state.appData;
+    if (!sbName || sbName === "-" || sbName === "---") return null;
+    const target = norm(sbName).replace(/^ta\s+/, "");
+    const sb = appData.safetyBrakes.find(s => norm(s.lookupName || s.name) === target || norm(s.name) === target) || null;
+    if (!sb) return null;
+
+    const sbAxleStr = mapAxleSizeToSB(axleSize);
+    const shaft = appData.sbShafts.find(
+      sh => norm(sh.driveshaft) === norm(sb.driveshaft) && norm(sh.axleSize) === norm(sbAxleStr)
+    ) || null;
+
+    const sbEnabled = sb.enabled !== false;
+    const shaftEnabled = shaft ? shaft.enabled !== false : false;
+    const baseEnabled = appData.sbBaseShaft ? appData.sbBaseShaft.enabled !== false : false;
+
+    let shaftPrice = (shaft && shaftEnabled) ? shaft.price : 0;
+    const shaftCode = shaft ? (shaft.code || shaft.shaftToSuit) : "";
+    const shaftDesc = shaft ? (shaft.desc || `SB Shaft (${sb.name} / ${axleSize})`) : `SB Shaft (${sb.name} / ${axleSize})`;
+    if (norm(sb.driveshaft) === "30c" && appData.sbBaseShaft && baseEnabled) {
+      shaftPrice += appData.sbBaseShaft.price;
+    }
+    return { sb, sbEnabled, shaft, shaftEnabled, shaftCode, shaftDesc, shaftPrice };
+  }
+
+  function calcHalfFullWaste(cutLenMm, stockLenM, pricePerM, includeWaste) {
+    const cutM = cutLenMm / 1000;
+    const halfM = stockLenM / 2;
+    const barsHalfCount = Math.max(1, Math.ceil(cutM / halfM - 1e-9));
+    const allocatedM = barsHalfCount * halfM;
+    const wasteM = Math.max(0, allocatedM - cutM);
+    const barLabel = barsHalfCount === 1
+      ? `Half ${stockLenM.toFixed(1)}m`
+      : (barsHalfCount === 2 ? `Full ${stockLenM.toFixed(1)}m` : `${(barsHalfCount / 2).toFixed(1)}×${stockLenM.toFixed(1)}m`);
+    return {
+      wasteM,
+      wasteCost: includeWaste ? wasteM * pricePerM : 0,
+      rule: includeWaste ? `${barLabel} (${wasteM.toFixed(2)}m)` : `Disabled (${barLabel})`
+    };
+  }
+
+  function resolveEndplateSide(chosenSize, isRevealSide, motorIs230Plus, isHalfBrake, endplateMode) {
+    const appData = Evo.state.appData;
+    let style = "folded";
+    let needsUChannel = false;
+
+    if (isRevealSide) {
+      style = "flat";
+      needsUChannel = false;
+    } else if (endplateMode === "flat") {
+      style = "flat";
+      needsUChannel = true;
+    } else if (endplateMode === "folded") {
+      style = "folded";
+      needsUChannel = false;
+    } else {
+      if (isHalfBrake || motorIs230Plus) {
+        style = "flat";
+        needsUChannel = true;
+      } else {
+        style = "folded";
+        needsUChannel = false;
+      }
+    }
+
+    const flatItem = (appData.endplatePrices.flat || {})[chosenSize];
+    const foldedItem = (appData.endplatePrices.folded || {})[chosenSize];
+
+    if (!isRevealSide && endplateMode === "auto") {
+      if (style === "folded" && foldedItem && foldedItem.enabled === false && flatItem && flatItem.enabled !== false) {
+        style = "flat";
+        needsUChannel = true;
+      } else if (style === "flat" && flatItem && flatItem.enabled === false && foldedItem && foldedItem.enabled !== false && !isHalfBrake && !motorIs230Plus) {
+        style = "folded";
+        needsUChannel = false;
+      }
+    }
+
+    const epTable = appData.endplatePrices[style] || appData.endplatePrices.flat;
+    const epItem = epTable[chosenSize] || {
+      code: "N/A",
+      desc: `${chosenSize}mm ${style} endplate`,
+      thickness: chosenSize >= 400 ? 4 : 3,
+      price: 0,
+      enabled: false
+    };
+    const epEnabled = epItem.enabled !== false;
+    const thickness = epItem.thickness || (chosenSize >= 400 ? 4 : 3);
+    const uChRaw = (needsUChannel && appData.endplatePrices.uChannel)
+      ? (appData.endplatePrices.uChannel[chosenSize] || null)
+      : null;
+
+    let offsetMm = 40;
+    if (isRevealSide) {
+      offsetMm = 55;
+    } else if (needsUChannel) {
+      offsetMm = 60 + thickness;
+    } else {
+      offsetMm = 40;
+    }
+
+    const epPrice = epEnabled ? epItem.price : 0;
+    const uChPrice = (uChRaw && uChRaw.enabled !== false) ? uChRaw.price : 0;
+
+    return {
+      size: chosenSize,
+      style,
+      thickness,
+      offsetMm,
+      isRevealSide,
+      enabled: epEnabled,
+      code: epItem.code,
+      desc: epItem.desc,
+      price: epPrice,
+      rawPrice: epItem.price,
+      uChannel: uChRaw ? Object.assign({}, uChRaw, { enabled: uChRaw.enabled !== false, activePrice: uChPrice }) : null
+    };
+  }
+
+  function resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts) {
+    const ranges = Evo.state.appData.endplateRanges;
+    if (!ranges || !ranges.length) return null;
+
+    let chosenSize = ranges[ranges.length - 1].size;
+    for (const r of ranges) {
+      if (h <= r.maxClear) {
+        chosenSize = r.size;
+        break;
+      }
+    }
+    const isHalfBrake = norm(sbNameRaw).includes("1/2 rd");
+    const motorTorqueMax = motorObj ? motorObj.tMax : 0;
+    const motorIs230Plus = motorTorqueMax >= 230 || norm(motorNameRaw).includes("230") || norm(motorNameRaw).includes("350");
+    const plate60 = (motorIs230Plus || isHalfBrake);
+
+    const left = resolveEndplateSide(chosenSize, opts.revealLeft, motorIs230Plus, isHalfBrake, opts.endplateMode);
+    const right = resolveEndplateSide(chosenSize, opts.revealRight, motorIs230Plus, isHalfBrake, opts.endplateMode);
+
+    const totalPrice = left.price + right.price
+      + (left.uChannel ? left.uChannel.activePrice : 0)
+      + (right.uChannel ? right.uChannel.activePrice : 0);
+
+    return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
+  }
+
+  Evo.computeFixedCost = function (r) {
+    if (r.totalCost && r.totalCost > 0 && !(r.waste > 0)) return r.totalCost;
+    if (r.lenMm > 0 && r.cost > 0) {
+      const lenCost = (r.lenMm / 1000) * r.cost;
+      if (r.totalCost && Math.abs(lenCost - r.totalCost) < 0.1) return lenCost;
+    }
+    if (r.totalCost && r.totalCost > 0) return Math.max(0, r.totalCost - (r.waste || 0));
+    return (r.qty || 1) * (r.cost || 0);
+  };
+
+  Evo.hasChartDataForFinish = function (finish) {
+    const appData = Evo.state.appData;
+    const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
+    return !!(charts && charts.motor && charts.motor.rows.length && appData.endplateRanges && appData.endplateRanges.length);
+  };
+
+  Evo.hasAnyChartData = function () {
+    return Evo.hasChartDataForFinish("galv") || Evo.hasChartDataForFinish("plastisol");
+  };
+
+  Evo.calculateBOM = function (w, h, opts) {
+    const appData = Evo.state.appData;
+    const finish = opts.finish === "plastisol" ? "plastisol" : "galv";
+    const charts = appData.chartsByFinish ? appData.chartsByFinish[finish] : null;
+
+    if (!charts || !charts.motor || !charts.motor.rows.length) {
+      return { valid: false, reason: "missing_chart", finish, w, h, motorName: "---", sbName: "-", axleSize: "" };
+    }
+    if (!appData.endplateRanges || !appData.endplateRanges.length) {
+      return { valid: false, reason: "missing_endplates", finish, w, h, motorName: "---", sbName: "-", axleSize: "" };
+    }
+
+    const motorNameRaw = lookupChartValue(charts.motor, w, h);
+    const axleSizeRaw  = lookupChartValue(charts.axle, w, h);
+    const sbNameRaw    = lookupChartValue(charts.sb, w, h);
+    const torqueVal    = charts.torque && charts.torque.rows.length ? lookupChartValue(charts.torque, w, h) : null;
+
+    if (!motorNameRaw || motorNameRaw === "---" || !sbNameRaw || sbNameRaw === "-" || !axleSizeRaw) {
+      return { valid: false, reason: "out_of_capacity", finish, w, h, motorName: motorNameRaw || "---", sbName: sbNameRaw || "-", axleSize: axleSizeRaw || "" };
+    }
+
+    const axleMode = opts.axleOnlyMode || "none";
+    const isCurtainOnly = axleMode === "curtain_only";
+    const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
+    const isPartialBuild = axleMode !== "none";
+    const includeEndplates = !isCurtainOnly && axleMode !== "no_ep";
+    const includeSafetyBrake = !isCurtainOnly && axleMode !== "no_sb";
+
+    const motorObj = resolveMotor(motorNameRaw);
+    const rawMotorObj = appData.motors.find(
+      m => norm(m.lookupName || m.name) === norm(motorNameRaw) || norm(m.name) === norm(motorNameRaw)
+    ) || null;
+    const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
+
+    const backOfGuidesMm = w + 2 * C.GUIDE_WIDTH_MM;
+    const backOfAnglesMm = backOfGuidesMm + 2 * C.ANGLE_THICK_MM;
+    const sbRes = resolveSafetyBrake(sbNameRaw, axleSizeRaw);
+    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
+    if (!endplateRes) {
+      return { valid: false, reason: "missing_endplates", finish, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
+    }
+
+    const has4InchBarrel = is4InchBarrel(axleSizeRaw);
+    const plateSize = endplateRes.plate60 ? 60 : 40;
+
+    const motorTorqueMax = motorObj ? motorObj.tMax : (rawMotorObj ? rawMotorObj.tMax : 0);
+    const motorIs230Plus = motorTorqueMax >= 230 || norm(motorNameRaw).includes("230") || norm(motorNameRaw).includes("350");
+    const sbIsHalfRd = endplateRes.isHalfBrake;
+
+    const smallPlateSides = [];
+    const largePlateSides = [];
+    if (motorIs230Plus) largePlateSides.push("Motor");
+    else smallPlateSides.push("Motor");
+    if (sbIsHalfRd) largePlateSides.push("SB");
+    else smallPlateSides.push("SB");
+
+    const smallPlateQty = smallPlateSides.length;
+    const largePlateQty = largePlateSides.length;
+
+    const overallEndplatesMm = backOfAnglesMm + endplateRes.left.offsetMm + endplateRes.right.offsetMm;
+    const insideEndplatesMm = overallEndplatesMm - endplateRes.left.thickness - endplateRes.right.thickness;
+
+    const motorCutbackMm = headOffsetMm + 6;
+    const sbEndplateSide = endplateRes.right;
+    const sbCutbackMm = endplateRes.isHalfBrake
+      ? 80
+      : (sbEndplateSide.isRevealSide ? 60 : 48);
+    const axleLenMm = Math.max(0, insideEndplatesMm - motorCutbackMm - sbCutbackMm);
+
+    const axleObj = resolveAxle(axleSizeRaw, axleLenMm);
+    const overallHeightMm = h + endplateRes.size;
+    const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
+    const slatQty = Math.ceil((h + endplateRes.size) / 95);
+    const spareEndlockQty = 2;
+    const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
+    const axleAttachmentQty = Math.max(1, Math.ceil(axleLenMm / 500));
+
+    const lines = [];
+    let materialTotal = 0;
+    let wasteTotal = 0;
+
+    for (const r of appData.bomRows) {
+      const rk = r.ruleKey || Evo.assignRuleKey(r);
+      let qty = r.qty;
+      let lenMm = r.lenMm;
+      let unitRate = r.cost;
+      let matCost = 0;
+      let waste = 0;
+      let ruleTag = "Fixed";
+      let ruleClass = "pill-f";
+      let wasteRule = "No waste";
+      let displayCode = r.code;
+      let displayDesc = r.desc;
+      let omitted = false;
+      let rowTypeClass = "";
+
+      const isAxleLookup = rk === "LOOKUP_AXLE";
+      const isCollar = rk === "AX017E0";
+      const isEndplateLookup = rk === "LOOKUP_ENDPLATE";
+      const isPlate40 = rk === "CS575S1";
+      const isPlate60 = rk === "CS575S0";
+      const isSbLookup = rk === "LOOKUP_SB";
+      const isSbShaftLookup = rk === "LOOKUP_SB_SHAFT";
+      const isMotorLookup = rk === "LOOKUP_MOTOR";
+
+      if (rk === "WI258WS") continue;
+      if (rk === "CS100RR" && opts.wirelessSafetyEdge && !isAxleOnly) continue;
+
+      if (isCurtainOnly) {
+        const allowedInCurtainOnly =
+          rk === "CS000PK" ||
+          rk === "CS100RR" ||
+          rk === "CS950S1" ||
+          rk === "CS953S0" ||
+          rk === "CS958E0" ||
+          rk === "CS958E0_SPARE" ||
+          rk === "WI227WS" ||
+          rk === "WI227WS_SPARE";
+
+        if (!allowedInCurtainOnly) continue;
+      } else if (isAxleOnly) {
+        const allowedInAxleOnly =
+          isAxleLookup ||
+          isCollar ||
+          rk === "CS952S1_AXLE" ||
+          rk === "WI094WS" ||
+          rk === "WI108WS" ||
+          rk === "WI196WS" ||
+          (isEndplateLookup && includeEndplates) ||
+          isPlate40 ||
+          isPlate60 ||
+          (isSbLookup && includeSafetyBrake) ||
+          (isSbShaftLookup && includeSafetyBrake) ||
+          isMotorLookup;
+
+        if (!allowedInAxleOnly) continue;
+      }
+
+      if (r.enabled === false && !isAxleLookup && !isEndplateLookup && !isSbLookup && !isSbShaftLookup && !isMotorLookup) {
+        if (isAxleOnly && ((isPlate40 && smallPlateQty === 0) || (isPlate60 && largePlateQty === 0))) continue;
+        lines.push({
+          code: displayCode,
+          desc: displayDesc,
+          qty: 0,
+          lenMm: 0,
+          matCost: 0,
+          waste: 0,
+          lineTotal: 0,
+          ruleTag: "Disabled (N/A)",
+          ruleClass: "pill-na",
+          wasteRule: "Disabled",
+          omitted: true,
+          rowTypeClass: ""
+        });
+        continue;
+      }
+
+      if (isAxleLookup) {
+        rowTypeClass = "lookup-row";
+        if (axleObj) {
+          displayCode = axleObj.code;
+          displayDesc = `Axle: ${axleObj.desc}`;
+          unitRate = axleObj.pricePerM;
+          lenMm = axleLenMm;
+          matCost = unitRate * (axleLenMm / 1000);
+          const wRes = calcHalfFullWaste(axleLenMm, axleObj.barLenM, unitRate, opts.includeWaste);
+          waste = wRes.wasteCost;
+          wasteRule = wRes.rule;
+          const cutLabel = Number.isInteger(axleLenMm) ? axleLenMm : axleLenMm.toFixed(1);
+          ruleTag = `Lookup (${cutLabel}mm)`;
+          ruleClass = "pill-l";
+        } else {
+          displayCode = "---";
+          displayDesc = `Axle: ${axleSizeRaw} (Disabled / N/A)`;
+          qty = 0;
+          lenMm = 0;
+          matCost = 0;
+          waste = 0;
+          omitted = true;
+          ruleTag = "Disabled (N/A)";
+          ruleClass = "pill-na";
+          wasteRule = "Disabled";
+        }
+      } else if (isCollar) {
+        rowTypeClass = "wh-row";
+        if (has4InchBarrel) {
+          qty = connectorQty * 2;
+          matCost = qty * r.cost;
+          ruleTag = "102mm (2×Conn)";
+          ruleClass = "pill-w";
+        } else {
+          if (isAxleOnly) continue;
+          qty = 0;
+          matCost = 0;
+          omitted = true;
+          ruleTag = "Not Req (>102mm)";
+          ruleClass = "pill-na";
+          wasteRule = "N/A";
+        }
+      } else if (rk === "CS952S1_AXLE") {
+        rowTypeClass = "wh-row";
+        qty = connectorQty;
+        matCost = qty * r.cost;
+        ruleTag = `Max(3,⌈Barrel/500⌉)=${connectorQty}`;
+        ruleClass = "pill-w";
+      } else if (isEndplateLookup) {
+        const addEndplateSide = (sideName, epSide) => {
+          const epTag = !epSide.enabled
+            ? `${sideName} Disabled (N/A)`
+            : (epSide.isRevealSide
+              ? `${sideName} Reveal 55mm (${epSide.style})`
+              : (epSide.uChannel
+                  ? `${sideName} ${epSide.offsetMm}mm (60+${epSide.thickness}mm)`
+                  : `${sideName} ${epSide.offsetMm}mm (${epSide.style})`));
+          materialTotal += epSide.price;
+          lines.push({
+            code: epSide.code,
+            desc: `End Plate — ${sideName} Hand (${epSide.desc})`,
+            qty: epSide.enabled ? 1 : 0,
+            lenMm: epSide.size,
+            matCost: epSide.price,
+            waste: 0,
+            lineTotal: epSide.price,
+            ruleTag: epTag,
+            ruleClass: epSide.enabled ? "pill-l" : "pill-na",
+            wasteRule: epSide.enabled ? "No waste" : "Disabled",
+            omitted: !epSide.enabled,
+            rowTypeClass: "lookup-row"
+          });
+          if (epSide.uChannel) {
+            const u = epSide.uChannel;
+            materialTotal += u.activePrice;
+            lines.push({
+              code: u.code,
+              desc: `${u.desc} (${sideName} Hand Flat EP)`,
+              qty: u.enabled ? 1 : 0,
+              lenMm: u.lenMm,
+              matCost: u.activePrice,
+              waste: 0,
+              lineTotal: u.activePrice,
+              ruleTag: u.enabled ? `${sideName} U-Ch (${epSide.size}-10)` : `${sideName} U-Ch Disabled`,
+              ruleClass: u.enabled ? "pill-l" : "pill-na",
+              wasteRule: u.enabled ? "No waste" : "Disabled",
+              omitted: !u.enabled,
+              rowTypeClass: "lookup-row"
+            });
+          }
+        };
+        addEndplateSide("Left", endplateRes.left);
+        addEndplateSide("Right", endplateRes.right);
+        continue;
+      } else if (isPlate40) {
+        rowTypeClass = "lookup-row";
+        qty = smallPlateQty;
+        if (isAxleOnly && qty === 0) continue;
+        omitted = qty === 0;
+        matCost = qty * r.cost;
+        ruleTag = smallPlateQty ? `${smallPlateSides.join("+")} (≤150Nm/RD)` : "Not Req (Large)";
+        ruleClass = smallPlateQty ? "pill-l" : "pill-na";
+      } else if (isPlate60) {
+        rowTypeClass = "lookup-row";
+        qty = largePlateQty;
+        if (isAxleOnly && qty === 0) continue;
+        omitted = qty === 0;
+        matCost = qty * r.cost;
+        ruleTag = largePlateQty ? `${largePlateSides.join("+")} (≥230Nm/½RD)` : "Not Req (Small)";
+        ruleClass = largePlateQty ? "pill-l" : "pill-na";
+      } else if (isSbLookup) {
+        rowTypeClass = "lookup-row";
+        if (sbRes && sbRes.sb && sbRes.sbEnabled) {
+          displayCode = sbRes.sb.code;
+          displayDesc = sbRes.sb.desc || `Safety Brake: ${sbRes.sb.name} (${sbRes.sb.driveshaft})`;
+          matCost = sbRes.sb.price;
+          ruleTag = "Lookup (SafetyB)";
+          ruleClass = "pill-l";
+        } else {
+          displayCode = sbRes && sbRes.sb ? sbRes.sb.code : "---";
+          displayDesc = `Safety Brake: ${sbNameRaw} (Disabled / N/A)`;
+          qty = 0;
+          matCost = 0;
+          omitted = true;
+          ruleTag = "Disabled (N/A)";
+          ruleClass = "pill-na";
+          wasteRule = "Disabled";
+        }
+      } else if (isSbShaftLookup) {
+        rowTypeClass = "lookup-row";
+        if (sbRes && sbRes.sbEnabled && sbRes.shaftPrice > 0) {
+          displayCode = sbRes.shaftCode || "SHAFT";
+          displayDesc = sbRes.shaftDesc;
+          matCost = sbRes.shaftPrice;
+          ruleTag = "Lookup (SB Shaft)";
+          ruleClass = "pill-l";
+        } else {
+          displayCode = sbRes ? (sbRes.shaftCode || "SHAFT") : "SHAFT";
+          displayDesc = sbRes ? `${sbRes.shaftDesc} (Disabled / N/A)` : "SB Shaft (Disabled / N/A)";
+          qty = 0;
+          matCost = 0;
+          omitted = true;
+          ruleTag = "Disabled (N/A)";
+          ruleClass = "pill-na";
+          wasteRule = "Disabled";
+        }
+      } else if (isMotorLookup) {
+        rowTypeClass = "lookup-row";
+        if (motorObj) {
+          displayCode = motorObj.code || motorObj.name;
+          displayDesc = `Motor: ${motorObj.manufacturer} ${motorObj.name} (${motorObj.wattage}W)`;
+          matCost = motorObj.price;
+          ruleTag = "Lookup (Motor)";
+          ruleClass = "pill-l";
+        } else {
+          displayCode = "---";
+          displayDesc = `Motor: ${motorNameRaw} (Disabled / N/A)`;
+          qty = 0;
+          matCost = 0;
+          omitted = true;
+          ruleTag = "Disabled (N/A)";
+          ruleClass = "pill-na";
+          wasteRule = "Disabled";
+        }
+      } else if (rk === "CS952S1_ATT") {
+        rowTypeClass = "wh-row";
+        qty = connectorQty;
+        const unitPerConn = r.qty ? r.cost / r.qty : r.cost;
+        matCost = qty * unitPerConn;
+        ruleTag = `Max(3,⌈Barrel/500⌉)=${connectorQty}`;
+        ruleClass = "pill-w";
+      } else if (rk === "WI094WS" || rk === "WI108WS" || rk === "WI196WS") {
+        rowTypeClass = "wh-row";
+        qty = axleAttachmentQty;
+        const unitHw = r.qty ? r.cost / r.qty : r.cost;
+        matCost = qty * unitHw;
+        ruleTag = `⌈Barrel/500⌉=${axleAttachmentQty}`;
+        ruleClass = "pill-w";
+      } else if (rk === "CS100RR") {
+        rowTypeClass = "wh-row";
+        lenMm = curtainWidthMm;
+        matCost = (lenMm / 1000) * r.cost;
+        ruleTag = "W+127 (Slat)";
+        ruleClass = "pill-w";
+      } else if (rk === "CS410S4") {
+        rowTypeClass = "wh-row";
+        const pg = norm(r.partGroup);
+        const isRevealAngleSide = pg.includes("left")
+          ? opts.revealLeft
+          : (pg.includes("right") ? opts.revealRight : (opts.revealLeft || opts.revealRight));
+        lenMm = isRevealAngleSide ? h : (h + endplateRes.size);
+        matCost = (lenMm / 1000) * r.cost;
+        ruleTag = isRevealAngleSide ? `H Reveal (${h})` : `H+EP (${h}+${endplateRes.size})`;
+        ruleClass = "pill-h";
+        const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, r.cost, opts.includeWaste);
+        waste = wRes.wasteCost;
+        wasteRule = wRes.rule;
+      } else if (rk === "CS950S1") {
+        rowTypeClass = "wh-row";
+        const baseTotalMm = r.lenMm || 58884;
+        const ratePerM = r.cost / (baseTotalMm / 1000);
+        qty = slatQty;
+        lenMm = slatQty * curtainWidthMm;
+        matCost = (lenMm / 1000) * ratePerM;
+        ruleTag = `${slatQty}×(W+127)`;
+        ruleClass = "pill-w";
+      } else if (rk === "CS953S0") {
+        rowTypeClass = "wh-row";
+        const baseLen = r.lenMm || 2103;
+        const ratePerM = r.cost / (baseLen / 1000);
+        lenMm = curtainWidthMm;
+        matCost = (lenMm / 1000) * ratePerM;
+        waste = opts.includeWaste ? (r.waste || 0) * (lenMm / baseLen) : 0;
+        ruleTag = "W+127 (Slat)";
+        ruleClass = "pill-w";
+        wasteRule = opts.includeWaste ? "BOM prop." : "Disabled";
+      } else if (rk === "CS954S0") {
+        rowTypeClass = "wh-row";
+        const baseLen = r.lenMm || 2150;
+        const ratePerM = r.cost / (baseLen / 1000);
+        lenMm = h;
+        matCost = (lenMm / 1000) * ratePerM;
+        ruleTag = "H (Clear Open)";
+        ruleClass = "pill-h";
+        const wRes = calcHalfFullWaste(lenMm, C.CHANNEL_80_STOCK_M, ratePerM, opts.includeWaste);
+        waste = wRes.wasteCost;
+        wasteRule = wRes.rule;
+      } else if (rk === "CS955B0") {
+        rowTypeClass = "wh-row";
+        const baseLen = r.lenMm || 4200;
+        const ratePerM = r.cost / (baseLen / 1000);
+        lenMm = 2 * h;
+        matCost = (lenMm / 1000) * ratePerM;
+        waste = 0;
+        ruleTag = "2×H (Brush)";
+        ruleClass = "pill-h";
+        wasteRule = "No waste";
+      } else if (rk === "CS958E0_SPARE") {
+        qty = spareEndlockQty;
+        lenMm = 0;
+        matCost = qty * r.cost;
+        ruleTag = "Spare Endlocks (2)";
+        ruleClass = "pill-f";
+      } else if (rk === "CS958E0") {
+        rowTypeClass = "wh-row";
+        qty = slatQty;
+        lenMm = 0;
+        matCost = qty * r.cost;
+        ruleTag = `H (${slatQty} Slats)`;
+        ruleClass = "pill-h";
+      } else if (rk === "WI227WS_SPARE") {
+        const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
+        qty = spareEndlockQty * 2;
+        matCost = qty * rivetUnit;
+        ruleTag = "2×Spare Endlocks";
+        ruleClass = "pill-f";
+      } else if (rk === "WI227WS") {
+        const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
+        rowTypeClass = "wh-row";
+        qty = slatQty * 2;
+        matCost = qty * rivetUnit;
+        ruleTag = `2×Endlocks (${qty})`;
+        ruleClass = "pill-h";
+      } else if (r.wh === "W") {
+        rowTypeClass = "wh-row";
+        lenMm = w;
+        matCost = r.cost * (w / 1000);
+        waste = opts.includeWaste ? (r.waste || 0) * (w / 2000) : 0;
+        ruleTag = "W (m)";
+        ruleClass = "pill-w";
+        wasteRule = waste > 0 ? "BOM prop." : "No waste";
+      } else if (r.wh === "H") {
+        rowTypeClass = "wh-row";
+        lenMm = h;
+        matCost = r.cost * (h / 1000);
+        waste = opts.includeWaste ? (r.waste || 0) * (h / 2000) : 0;
+        ruleTag = "H (m)";
+        ruleClass = "pill-h";
+        wasteRule = waste > 0 ? "BOM prop." : "No waste";
+      } else {
+        matCost = Evo.computeFixedCost(r);
+        waste = opts.includeWaste ? (r.waste || 0) : 0;
+        wasteRule = waste > 0 ? "BOM fixed" : "No waste";
+      }
+
+      const lineTotal = matCost + waste;
+      materialTotal += matCost;
+      wasteTotal += waste;
+
+      lines.push({
+        code: displayCode,
+        desc: displayDesc,
+        qty,
+        lenMm,
+        matCost,
+        waste,
+        lineTotal,
+        ruleTag,
+        ruleClass,
+        wasteRule,
+        omitted,
+        rowTypeClass
+      });
+    }
+
+    const epExtra = appData.extraPrices;
+
+    const addFixedFixingLine = (enabled, code, desc, qtyVal, unitPrice, ruleTag, rowTypeClass) => {
+      if (rowTypeClass === undefined) rowTypeClass = "lookup-row";
+      const q = enabled ? qtyVal : 0;
+      const c = q * (unitPrice || 0);
+      materialTotal += c;
+      lines.push({
+        code,
+        desc,
+        qty: q,
+        lenMm: 0,
+        matCost: c,
+        waste: 0,
+        lineTotal: c,
+        ruleTag: enabled ? ruleTag : "Disabled (N/A)",
+        ruleClass: enabled ? "pill-l" : "pill-na",
+        wasteRule: enabled ? "No waste" : "Disabled",
+        omitted: !enabled,
+        rowTypeClass
+      });
+    };
+
+    const rockerEnabled = epExtra.rockerSwitchEnabled !== false;
+    const rockerQty = rockerEnabled ? 1 : 0;
+    const rockerCost = rockerQty * (epExtra.rockerSwitchPrice || 0);
+    materialTotal += rockerCost;
+    lines.push({
+      code: epExtra.rockerSwitchCode,
+      desc: epExtra.rockerSwitchDesc,
+      qty: rockerQty,
+      lenMm: 0,
+      matCost: rockerCost,
+      waste: 0,
+      lineTotal: rockerCost,
+      ruleTag: rockerEnabled ? "1 per door (All)" : "Disabled (N/A)",
+      ruleClass: rockerEnabled ? "pill-f" : "pill-na",
+      wasteRule: rockerEnabled ? "No waste" : "Disabled",
+      omitted: !rockerEnabled,
+      rowTypeClass: ""
+    });
+
+    if (opts.wirelessSafetyEdge && !isAxleOnly) {
+      const addWseFixed = (enFlag, code, desc, price, ruleTag) => {
+        const q = enFlag ? 1 : 0;
+        const c = q * (price || 0);
+        materialTotal += c;
+        lines.push({
+          code,
+          desc,
+          qty: q,
+          lenMm: 0,
+          matCost: c,
+          waste: 0,
+          lineTotal: c,
+          ruleTag: enFlag ? ruleTag : "Disabled (N/A)",
+          ruleClass: enFlag ? "pill-f" : "pill-na",
+          wasteRule: enFlag ? "No waste" : "Disabled",
+          omitted: !enFlag,
+          rowTypeClass: "wse-row"
+        });
+      };
+
+      addWseFixed(epExtra.wseCellsEnabled !== false, epExtra.wseCellsCode, epExtra.wseCellsDesc, epExtra.wseCellsPrice, "Wireless Safety Edge");
+
+      const wseRubEn = epExtra.wseRubberEnabled !== false;
+      const wseRubLen = wseRubEn ? curtainWidthMm : 0;
+      const wseRubCost = wseRubEn ? (curtainWidthMm / 1000) * (epExtra.wseRubberPricePerM || 0) : 0;
+      materialTotal += wseRubCost;
+      lines.push({
+        code: epExtra.wseRubberCode,
+        desc: epExtra.wseRubberDesc,
+        qty: wseRubEn ? 1 : 0,
+        lenMm: wseRubLen,
+        matCost: wseRubCost,
+        waste: 0,
+        lineTotal: wseRubCost,
+        ruleTag: wseRubEn ? "W+127 (Bottom Slat)" : "Disabled (N/A)",
+        ruleClass: wseRubEn ? "pill-w" : "pill-na",
+        wasteRule: wseRubEn ? "No waste" : "Disabled",
+        omitted: !wseRubEn,
+        rowTypeClass: "wse-row"
+      });
+
+      addWseFixed(epExtra.wseReceiverEnabled !== false, epExtra.wseReceiverCode, epExtra.wseReceiverDesc, epExtra.wseReceiverPrice, "Wireless Safety Edge");
+      addWseFixed(epExtra.wseTransmitterEnabled !== false, epExtra.wseTransmitterCode, epExtra.wseTransmitterDesc, epExtra.wseTransmitterPrice, "Wireless Safety Edge");
+      addWseFixed(epExtra.wseBumpersEnabled !== false, epExtra.wseBumpersCode, epExtra.wseBumpersDesc, epExtra.wseBumpersPrice, "Wireless Safety Edge");
+    }
+
+    if (!isCurtainOnly) {
+      const flatEpCount = includeEndplates
+        ? ((endplateRes.left.style === "flat" ? 1 : 0) + (endplateRes.right.style === "flat" ? 1 : 0))
+        : 0;
+      const pressBoltEnabled = epExtra.pressBoltEnabled !== false;
+      const pressBoltQty = pressBoltEnabled ? (4 + flatEpCount * 4) : 0;
+      const pressBoltCost = pressBoltQty * (epExtra.pressBoltPrice || 0);
+      materialTotal += pressBoltCost;
+      lines.push({
+        code: epExtra.pressBoltCode,
+        desc: epExtra.pressBoltDesc,
+        qty: pressBoltQty,
+        lenMm: 0,
+        matCost: pressBoltCost,
+        waste: 0,
+        lineTotal: pressBoltCost,
+        ruleTag: !pressBoltEnabled
+          ? "Disabled (N/A)"
+          : (!includeEndplates
+            ? "4 Axle (Excl. Flat EP)"
+            : (flatEpCount > 0 ? `4 Axle + ${flatEpCount * 4} Flat EP` : "4 Axle (2/EP)")),
+        ruleClass: pressBoltEnabled ? "pill-l" : "pill-na",
+        wasteRule: pressBoltEnabled ? "No waste" : "Disabled",
+        omitted: !pressBoltEnabled,
+        rowTypeClass: "lookup-row"
+      });
+
+      if (motorIs230Plus) {
+        addFixedFixingLine(epExtra.m10NylockNutEnabled !== false, epExtra.m10NylockNutCode, epExtra.m10NylockNutDesc, 4, epExtra.m10NylockNutPrice, "230+ Motor (4)");
+        addFixedFixingLine(epExtra.m10CskScrewEnabled !== false, epExtra.m10CskScrewCode, epExtra.m10CskScrewDesc, 4, epExtra.m10CskScrewPrice, "230+ Motor (4)");
+      } else {
+        addFixedFixingLine(epExtra.m6NylockNutEnabled !== false, epExtra.m6NylockNutCode, epExtra.m6NylockNutDesc, 4, epExtra.m6NylockNutPrice, "≤150Nm Motor (4)");
+        addFixedFixingLine(epExtra.m6CskScrewEnabled !== false, epExtra.m6CskScrewCode, epExtra.m6CskScrewDesc, 4, epExtra.m6CskScrewPrice, "≤150Nm Motor (4)");
+      }
+
+      if (includeSafetyBrake && sbRes && sbRes.sb && sbRes.sbEnabled) {
+        if (endplateRes.isHalfBrake) {
+          addFixedFixingLine(epExtra.m12HexBoltEnabled !== false, epExtra.m12HexBoltCode, epExtra.m12HexBoltDesc, 2, epExtra.m12HexBoltPrice, "1/2 Brake (2)");
+          addFixedFixingLine(epExtra.m12NylockNutEnabled !== false, epExtra.m12NylockNutCode, epExtra.m12NylockNutDesc, 2, epExtra.m12NylockNutPrice, "1/2 Brake (2)");
+          addFixedFixingLine(epExtra.m12WasherEnabled !== false, epExtra.m12WasherCode, epExtra.m12WasherDesc, 2, epExtra.m12WasherPrice, "1/2 Brake (2)");
+          addFixedFixingLine(epExtra.halfBrakeCableEnabled !== false, epExtra.halfBrakeCableCode, epExtra.halfBrakeCableDesc, 1, epExtra.halfBrakeCablePrice, "1/2 Brake (1)");
+        } else {
+          addFixedFixingLine(epExtra.m6NylockNutEnabled !== false, epExtra.m6NylockNutCode, epExtra.m6NylockNutDesc, 4, epExtra.m6NylockNutPrice, "RD Brake (4)");
+          addFixedFixingLine(epExtra.m6WasherEnabled !== false, epExtra.m6WasherCode, epExtra.m6WasherDesc, 4, epExtra.m6WasherPrice, "RD Brake (4)");
+          addFixedFixingLine(epExtra.m6CskScrewEnabled !== false, epExtra.m6CskScrewCode, epExtra.m6CskScrewDesc, 4, epExtra.m6CskScrewPrice, "RD Brake (4)");
+        }
+      }
+    }
+
+    if (!isPartialBuild) {
+      const guideSpanMm = Math.max(0, h - 500);
+      const fixingsPerGuide = Math.max(2, Math.ceil(guideSpanMm / 500) + 1);
+      const guideCentreMm = Math.round(guideSpanMm / Math.max(1, fixingsPerGuide - 1));
+      const guideFixingEnabled = epExtra.guideFixingEnabled !== false;
+      const guideFixingsQty = guideFixingEnabled ? fixingsPerGuide * 2 : 0;
+      const guideFixingCost = guideFixingsQty * (epExtra.guideFixingPrice || 0);
+      materialTotal += guideFixingCost;
+      lines.push({
+        code: epExtra.guideFixingCode,
+        desc: epExtra.guideFixingDesc,
+        qty: guideFixingsQty,
+        lenMm: 0,
+        matCost: guideFixingCost,
+        waste: 0,
+        lineTotal: guideFixingCost,
+        ruleTag: guideFixingEnabled ? `${fixingsPerGuide}/guide @ ${guideCentreMm}mm c/c` : "Disabled (N/A)",
+        ruleClass: guideFixingEnabled ? "pill-h" : "pill-na",
+        wasteRule: guideFixingEnabled ? "No waste" : "Disabled",
+        omitted: !guideFixingEnabled,
+        rowTypeClass: "wh-row"
+      });
+
+      const revealCount = (opts.revealLeft ? 1 : 0) + (opts.revealRight ? 1 : 0);
+      if (revealCount > 0) {
+        const revealSidesLabel = opts.revealLeft && opts.revealRight ? "LH+RH" : (opts.revealLeft ? "LH" : "RH");
+        const revealBoltQty = guideFixingEnabled ? fixingsPerGuide * revealCount : 0;
+        const revealBoltCost = revealBoltQty * (epExtra.guideFixingPrice || 0);
+        materialTotal += revealBoltCost;
+        const revBoltDesc = epExtra.guideFixingDesc.includes("(Guide Fixings)")
+          ? epExtra.guideFixingDesc.replace("(Guide Fixings)", "(Full Reveal)")
+          : `${epExtra.guideFixingDesc} (Full Reveal)`;
+        lines.push({
+          code: epExtra.guideFixingCode,
+          desc: revBoltDesc,
+          qty: revealBoltQty,
+          lenMm: 0,
+          matCost: revealBoltCost,
+          waste: 0,
+          lineTotal: revealBoltCost,
+          ruleTag: guideFixingEnabled ? `${revealSidesLabel}: ${fixingsPerGuide}/side @ ${guideCentreMm}mm c/c` : "Disabled (N/A)",
+          ruleClass: guideFixingEnabled ? "pill-h" : "pill-na",
+          wasteRule: guideFixingEnabled ? "No waste" : "Disabled",
+          omitted: !guideFixingEnabled,
+          rowTypeClass: "reveal-row"
+        });
+
+        const revealNutEnabled = epExtra.revealNutEnabled !== false;
+        const revealNutQty = revealNutEnabled ? fixingsPerGuide * revealCount : 0;
+        const revealNutCost = revealNutQty * (epExtra.revealNutPrice !== undefined ? epExtra.revealNutPrice : 0.01);
+        materialTotal += revealNutCost;
+        lines.push({
+          code: epExtra.revealNutCode,
+          desc: epExtra.revealNutDesc,
+          qty: revealNutQty,
+          lenMm: 0,
+          matCost: revealNutCost,
+          waste: 0,
+          lineTotal: revealNutCost,
+          ruleTag: revealNutEnabled ? `${revealSidesLabel} Reveal (1/bolt)` : "Disabled (N/A)",
+          ruleClass: revealNutEnabled ? "pill-h" : "pill-na",
+          wasteRule: revealNutEnabled ? "No waste" : "Disabled",
+          omitted: !revealNutEnabled,
+          rowTypeClass: "reveal-row"
+        });
+      }
+
+      const revAngleEnabled = epExtra.revealAngleEnabled !== false;
+      const revPricePerM = epExtra.revealAnglePricePerM || 0;
+      const addRevealSide = (sideLabel) => {
+        if (!revAngleEnabled) {
+          lines.push({
+            code: epExtra.revealAngleCode,
+            desc: `${epExtra.revealAngleDesc} — ${sideLabel}`,
+            qty: 0,
+            lenMm: 0,
+            matCost: 0,
+            waste: 0,
+            lineTotal: 0,
+            ruleTag: "Disabled (N/A)",
+            ruleClass: "pill-na",
+            wasteRule: "Disabled",
+            omitted: true,
+            rowTypeClass: "reveal-row"
+          });
+          return;
+        }
+        const lenMm = h + endplateRes.size;
+        const matCost = (lenMm / 1000) * revPricePerM;
+        const wRes = calcHalfFullWaste(lenMm, C.REVEAL_ANGLE_STOCK_M, revPricePerM, opts.includeWaste);
+        materialTotal += matCost;
+        wasteTotal += wRes.wasteCost;
+        lines.push({
+          code: epExtra.revealAngleCode,
+          desc: `${epExtra.revealAngleDesc} — ${sideLabel}`,
+          qty: 1,
+          lenMm,
+          matCost,
+          waste: wRes.wasteCost,
+          lineTotal: matCost + wRes.wasteCost,
+          ruleTag: `Reveal ${sideLabel} (H+EP)`,
+          ruleClass: "pill-h",
+          wasteRule: wRes.rule,
+          omitted: false,
+          rowTypeClass: "reveal-row"
+        });
+      };
+      if (opts.revealLeft) addRevealSide("Left");
+      if (opts.revealRight) addRevealSide("Right");
+    }
+
+    const occCounts = {};
+    lines.forEach(l => {
+      const base = `${l.code}|${l.desc}`;
+      occCounts[base] = (occCounts[base] || 0) + 1;
+      l.lineKey = `${base}#${occCounts[base]}`;
+    });
+
+    const bomCost = materialTotal + wasteTotal;
+    const mFrac = Math.min(0.95, Math.max(0, (opts.marginPct || 0) / 100));
+    const dFrac = Math.min(0.95, Math.max(0, (opts.discountPct || 0) / 100));
+    const netCost = bomCost / (1 - mFrac);
+    const retailPrice = netCost / (1 - dFrac);
+
+    const displayPrice = Evo.state.activePriceView === "net"
+      ? netCost
+      : (Evo.state.activePriceView === "retail" ? retailPrice : bomCost);
+
+    return {
+      valid: true,
+      finish,
+      w, h,
+      axleMode,
+      isAxleOnly,
+      isCurtainOnly,
+      isPartialBuild,
+      includeEndplates,
+      includeSafetyBrake,
+      backOfGuidesMm,
+      backOfAnglesMm,
+      overallEndplatesMm,
+      insideEndplatesMm,
+      overallHeightMm,
+      curtainWidthMm,
+      axleLenMm,
+      motorCutbackMm,
+      sbCutbackMm,
+      areaM2: (w * h) / 1e6,
+      motorName: motorObj ? motorObj.name : `${motorNameRaw} (Disabled)`,
+      motorObj,
+      axleSize: axleSizeRaw,
+      axleObj,
+      has4InchBarrel,
+      connectorQty,
+      sbName: (sbRes && sbRes.sb && sbRes.sbEnabled) ? sbRes.sb.name : `${sbNameRaw} (Disabled)`,
+      sbRes,
+      endplateRes,
+      plateSize,
+      smallPlateQty,
+      largePlateQty,
+      torqueVal,
+      slatQty,
+      materialTotal,
+      wasteTotal,
+      bomCost,
+      netCost,
+      retailPrice,
+      displayPrice,
+      lines
+    };
+  };
+})(window);
