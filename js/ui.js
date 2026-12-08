@@ -36,6 +36,20 @@
     };
   }
 
+  function updateCustomInputBounds(finish) {
+    const b = Evo.getCustomBounds(finish);
+    const cwEl = document.getElementById("customW");
+    const chEl = document.getElementById("customH");
+    if (cwEl) {
+      cwEl.min = b.minW;
+      cwEl.max = b.maxW;
+    }
+    if (chEl) {
+      chEl.min = b.minH;
+      chEl.max = b.maxH;
+    }
+  }
+
   function motorTierClass(motorName) {
     const n = norm(motorName);
     if (n.includes("50") && !n.includes("150") && !n.includes("350")) return "tier-NRG50";
@@ -69,15 +83,21 @@
     const opts = getOptions();
     const axleSelect = document.getElementById("axleOnlyMode");
     axleSelect.classList.toggle("axle-active", opts.axleOnlyMode !== "none");
+    updateCustomInputBounds(opts.finish);
 
     const wrapper = document.getElementById("matrixWrapper");
     const table = document.getElementById("matrixTable");
     const existingEmpty = wrapper.querySelector(".empty-workbook-box");
     if (existingEmpty) existingEmpty.remove();
 
+    const matrixTabBtn = document.querySelector('.tab-btn[data-tab="matrixPanel"]');
+
     if (!Evo.hasChartDataForFinish(opts.finish)) {
       table.innerHTML = "";
       Evo.state.currentGrid = [];
+      Evo.state.currentGridHeights = [];
+      if (matrixTabBtn) matrixTabBtn.innerHTML = "Matrix";
+
       const finishLabel = opts.finish === "plastisol" ? "PLASTISOL (platisol tab)" : "GALV (glav tab)";
       const box = document.createElement("div");
       box.className = "empty-workbook-box";
@@ -97,9 +117,15 @@
       return;
     }
 
+    const gridHeights = Evo.getMainGridHeights();
+    Evo.state.currentGridHeights = gridHeights;
+    if (matrixTabBtn) {
+      matrixTabBtn.innerHTML = `Matrix (${C.GRID_WIDTHS.length}&times;${gridHeights.length})`;
+    }
+
     const currentGrid = [];
-    for (let hi = 0; hi < C.GRID_HEIGHTS.length; hi++) {
-      const h = C.GRID_HEIGHTS[hi];
+    for (let hi = 0; hi < gridHeights.length; hi++) {
+      const h = gridHeights[hi];
       const row = [];
       for (let wi = 0; wi < C.GRID_WIDTHS.length; wi++) {
         row.push(Evo.calculateBOM(C.GRID_WIDTHS[wi], h, opts));
@@ -125,7 +151,7 @@
 
     const tbody = document.createElement("tbody");
     currentGrid.forEach((row, hi) => {
-      const h = C.GRID_HEIGHTS[hi];
+      const h = gridHeights[hi];
       const tr = document.createElement("tr");
       tr.dataset.row = hi;
 
@@ -161,7 +187,12 @@
 
     if (Evo.state.selectedCell) {
       const updated = Evo.calculateBOM(Evo.state.selectedCell.w, Evo.state.selectedCell.h, opts);
-      if (updated.valid) openDrawer(updated);
+      if (updated.valid) {
+        openDrawer(updated);
+      } else {
+        document.getElementById("bomDrawer").classList.add("hidden");
+        Evo.state.selectedCell = null;
+      }
     }
   }
 
@@ -263,7 +294,8 @@
     const modeBanner = res.isPartialBuild
       ? `<div class="mode-banner"><span>Mode: ${C.AXLE_MODE_LABELS[res.axleMode]}</span><span>${res.isCurtainOnly ? "Showing curtain-only components" : "Showing axle-only components"}</span></div>`
       : "";
-	  let techCardsHtml = "";
+
+    let techCardsHtml = "";
     if (res.isCurtainOnly) {
       const bottomSealLabel = opts.wirelessSafetyEdge ? "Wireless Safety Edge" : "CS100RR";
       techCardsHtml = `
@@ -691,7 +723,7 @@
   function renderInspectors() {
     const appData = Evo.state.appData;
 
-    // 0. Endplate Height Lookup (Loaded from Excel)
+    // 0. Endplate Height Lookup (Loaded from Excel Col A & Col C)
     const rangeTable = document.getElementById("endplateRangeInspectTable");
     if (appData.endplateRanges && appData.endplateRanges.length) {
       rangeTable.innerHTML = `
@@ -795,7 +827,13 @@
     `;
 
     // 4. Endplate & U-Channel Pricing
-    const epSizes = Object.keys(appData.endplatePrices.folded || {}).map(Number).sort((a, b) => a - b);
+    const epSizeSet = new Set([
+      ...Object.keys(appData.endplatePrices.folded || {}).map(Number),
+      ...Object.keys(appData.endplatePrices.flat || {}).map(Number),
+      ...Object.keys(appData.endplatePrices.uChannel || {}).map(Number),
+      ...(appData.endplateRanges || []).map(r => r.size)
+    ]);
+    const epSizes = Array.from(epSizeSet).filter(n => !isNaN(n)).sort((a, b) => a - b);
     const epRowsHtml = [];
     epSizes.forEach(sz => {
       const rangeMatch = (appData.endplateRanges || []).find(r => r.size === sz);
@@ -815,8 +853,8 @@
           </tr>
         `);
       };
-      const fo = appData.endplatePrices.folded[sz];
-      const fl = appData.endplatePrices.flat[sz];
+      const fo = appData.endplatePrices.folded && appData.endplatePrices.folded[sz];
+      const fl = appData.endplatePrices.flat && appData.endplatePrices.flat[sz];
       const uc = appData.endplatePrices.uChannel && appData.endplatePrices.uChannel[sz];
       addEpRow("Folded EP (40mm)", "epFolded", fo, `${(fo && fo.thickness) || (sz >= 400 ? 4 : 3)} mm`);
       addEpRow("Flat EP (Reveal / 60mm+T)", "epFlat", fl, `${(fl && fl.thickness) || (sz >= 400 ? 4 : 3)} mm`);
@@ -1056,7 +1094,8 @@
   // =========================================================================
   document.getElementById("exportGridBtn").addEventListener("click", () => {
     const opts = getOptions();
-    if (!Evo.state.currentGrid.length) {
+    const gridHeights = Evo.state.currentGridHeights || [];
+    if (!Evo.state.currentGrid.length || !gridHeights.length) {
       alert("Load an Excel workbook before exporting the grid.");
       return;
     }
@@ -1068,7 +1107,7 @@
     const rows = [header];
     Evo.state.currentGrid.forEach((row, hi) => {
       rows.push([
-        C.GRID_HEIGHTS[hi],
+        gridHeights[hi],
         ...row.map(res => res.valid ? res.displayPrice.toFixed(2) : "---")
       ]);
     });
@@ -1124,16 +1163,28 @@
   const customToggle = document.getElementById("customSizeToggle");
   const customBox = document.getElementById("customSizeBox");
   const runCustomBOM = () => {
+    const opts = getOptions();
+    const bounds = Evo.getCustomBounds(opts.finish);
     let cw = Math.round(parseFloat(document.getElementById("customW").value) || 2000);
     let ch = Math.round(parseFloat(document.getElementById("customH").value) || 2000);
-    cw = Math.max(1000, Math.min(7000, cw));
-    ch = Math.max(1000, Math.min(7000, ch));
+
+    if (cw < bounds.minW || cw > bounds.maxW) {
+      alert(`Custom width ${cw} mm is outside the loaded chart range (${bounds.minW} mm – ${bounds.maxW} mm).`);
+      return;
+    }
+    if (ch < bounds.minH || ch > bounds.maxH) {
+      alert(`Custom height ${ch} mm is outside the Endplate / Chart lookup range (${bounds.minH} mm – ${bounds.maxH} mm).`);
+      return;
+    }
+
     document.getElementById("customW").value = cw;
     document.getElementById("customH").value = ch;
-    const res = Evo.calculateBOM(cw, ch, getOptions());
+    const res = Evo.calculateBOM(cw, ch, opts);
     if (!res.valid) {
       if (res.reason === "missing_chart" || res.reason === "missing_endplates") {
         alert("Please import your Excel workbook (.xlsx) with the chart and endplate lookup tabs first.");
+      } else if (res.reason === "exceeds_endplate_height") {
+        alert(`Custom height ${ch} mm is outside the Endplate lookup range (${res.minClear} mm – ${res.maxClear} mm).`);
       } else {
         alert(`Custom size ${cw} mm × ${ch} mm exceeds the Motor (${res.motorName}) or Safety Brake (${res.sbName}) chart capacity.`);
       }

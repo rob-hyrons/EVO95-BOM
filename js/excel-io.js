@@ -20,6 +20,7 @@
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
     let activeWidths = [];
     let activeColIndices = [];
+    let lastSectionKey = null;
     const datasets = {
       motor: { widths: [], heights: [], rows: [] },
       axle:  { widths: [], heights: [], rows: [] },
@@ -29,12 +30,21 @@
 
     for (let i = 0; i < aoa.length; i++) {
       const r = aoa[i];
-      if (!r || !r.length) continue;
+      if (!r || !r.length) {
+        lastSectionKey = null;
+        continue;
+      }
 
       const colA = String(r[0] || "").trim();
       const colAL = colA.toLowerCase();
       const colBStr = String(r[1] || "").trim();
       const colBL = colBStr.toLowerCase();
+
+      // Blank separator row resets merged-cell fallback
+      if (!colA && !colBStr) {
+        lastSectionKey = null;
+        continue;
+      }
 
       // Header row: Column B contains "height" (or blank with numeric widths in C+)
       const looksLikeHeightHeader = colBL.includes("height") ||
@@ -53,6 +63,7 @@
         if (wList.length >= 3) {
           activeWidths = wList;
           activeColIndices = cList;
+          lastSectionKey = null;
           continue;
         }
       }
@@ -69,9 +80,12 @@
           key = "sb";
         } else if (colAL === "torque" || colAL.includes("torque")) {
           key = "torque";
+        } else if (!colA && lastSectionKey) {
+          key = lastSectionKey;
         }
 
         if (key) {
+          lastSectionKey = key;
           const ds = datasets[key];
           if (!ds.widths.length) ds.widths = activeWidths.slice();
           ds.heights.push(hVal);
@@ -146,32 +160,25 @@
     for (const r of aoa) {
       if (!r || !r.length) continue;
 
-      const n0 = parseInt(r[0], 10);
+      const raw0 = String(r[0] || "").trim();
+      const isPureSize = typeof r[0] === "number" || /^\d{3,4}(\s*mm)?$/i.test(raw0);
+      const n0 = isPureSize ? parseInt(raw0, 10) : NaN;
       const n1 = parseInt(r[1], 10);
       const n2 = parseInt(r[2], 10);
 
-      // Layout 1 (Original Endplate tab): Col A = size (200..600), Col C = clear height (500+)
-      if (!isNaN(n0) && n0 >= 200 && n0 <= 600 && !isNaN(n2) && n2 >= 500 && isNaN(n1)) {
+      // Col A = Endplate Size (200..1200), Col B = Overall Height, Col C = Clear Opening Height
+      // Always use Column C (Clear Opening) when present!
+      if (!isNaN(n0) && n0 >= 200 && n0 <= 1200 && !isNaN(n2) && n2 >= 500) {
         addRangeVal(n0, n2);
-      }
-      // Layout 2: Col A = size, Col B = minClear, Col C = maxClear
-      else if (!isNaN(n0) && n0 >= 200 && n0 <= 600 && !isNaN(n1) && n1 >= 500 && !isNaN(n2) && n2 >= 500) {
+      } else if (!isNaN(n0) && n0 >= 200 && n0 <= 1200 && isNaN(n2) && !isNaN(n1) && n1 >= 500) {
+        // Fallback only if Col C is blank in a 2-column table
         addRangeVal(n0, n1);
-        addRangeVal(n0, n2);
-      }
-      // Layout 3: Col A = size, Col B = clear height
-      else if (!isNaN(n0) && n0 >= 200 && n0 <= 600 && !isNaN(n1) && n1 >= 500) {
-        addRangeVal(n0, n1);
-      }
-      // Layout 4: Col A = clear height, Col B = size
-      else if (!isNaN(n0) && n0 >= 500 && !isNaN(n1) && n1 >= 200 && n1 <= 600) {
-        addRangeVal(n1, n0);
       }
 
       // Optional price rows on the same sheet
-      const desc = String(r[0] || "").trim();
+      const desc = raw0;
       const code = String(r[1] || "").trim();
-      const mSize = desc.match(/^(\d{3})mm\s+(flat|folded)\s+endplate/i);
+      const mSize = desc.match(/^(\d{3,4})mm\s+(flat|folded)\s+endplate/i);
       if (mSize && code && num(r[3]) > 0) {
         const sz = parseInt(mSize[1], 10);
         const kind = mSize[2].toLowerCase();
@@ -179,7 +186,7 @@
         if (kind === "flat") flat[sz] = obj;
         else folded[sz] = obj;
       }
-      const uMatch = desc.match(/60mm\s*x\s*(\d{3})mm/i);
+      const uMatch = desc.match(/60mm\s*x\s*(\d{3,4})mm/i);
       if (uMatch && code) {
         const lenMm = parseInt(uMatch[1], 10);
         const epSize = lenMm + 10;
@@ -192,9 +199,9 @@
 
     const rangeList = Object.values(rangesMap).sort((a, b) => a.size - b.size);
     if (rangeList.length) next.endplateRanges = rangeList;
-    if (Object.keys(flat).length) next.endplatePrices.flat = flat;
-    if (Object.keys(folded).length) next.endplatePrices.folded = folded;
-    if (Object.keys(uChannel).length) next.endplatePrices.uChannel = uChannel;
+    if (Object.keys(flat).length) next.endplatePrices.flat = Object.assign(next.endplatePrices.flat || {}, flat);
+    if (Object.keys(folded).length) next.endplatePrices.folded = Object.assign(next.endplatePrices.folded || {}, folded);
+    if (Object.keys(uChannel).length) next.endplatePrices.uChannel = Object.assign(next.endplatePrices.uChannel || {}, uChannel);
   }
 
   Evo.parseWorkbook = function (wb, fileName) {
@@ -384,7 +391,7 @@
       });
     }
 
-    // 3. Editable Endplates pricing sheet ("Endplates")
+    // 3. Editable Endplates pricing sheet ("Endplates") - dynamically supports new sizes (e.g. 500mm)
     if (wb.Sheets["Endplates"]) {
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets["Endplates"], { header: 1, defval: "" });
       for (let i = 1; i < aoa.length; i++) {
@@ -393,7 +400,18 @@
         const cat = norm(r[0]);
         const sz = parseInt(r[1], 10);
         const mapKey = cat === "folded" ? "folded" : (cat === "flat" ? "flat" : (cat.includes("u") ? "uChannel" : ""));
-        if (!mapKey || isNaN(sz) || !next.endplatePrices[mapKey] || !next.endplatePrices[mapKey][sz]) continue;
+        if (!mapKey || isNaN(sz)) continue;
+        if (!next.endplatePrices[mapKey]) next.endplatePrices[mapKey] = {};
+        if (!next.endplatePrices[mapKey][sz]) {
+          next.endplatePrices[mapKey][sz] = {
+            code: "",
+            desc: "",
+            thickness: num(r[5]) || (sz >= 400 ? 4 : 3),
+            lenMm: num(r[5]) || (sz - 10),
+            price: 0,
+            enabled: true
+          };
+        }
         const item = next.endplatePrices[mapKey][sz];
         item.enabled = parseBool(r[2], true);
         item.code = String(r[3] || "").trim();
@@ -577,10 +595,15 @@
     const epRows = [
       ["Category", "Size (mm)", "Enabled", "Stock Code", "Description", "Thickness / Len (mm)", "Price (£)"]
     ];
-    const sizes = Object.keys(appData.endplatePrices.folded || {}).map(Number).sort((a, b) => a - b);
+    const sizeSet = new Set([
+      ...Object.keys(appData.endplatePrices.folded || {}).map(Number),
+      ...Object.keys(appData.endplatePrices.flat || {}).map(Number),
+      ...Object.keys(appData.endplatePrices.uChannel || {}).map(Number)
+    ]);
+    const sizes = Array.from(sizeSet).filter(n => !isNaN(n)).sort((a, b) => a - b);
     sizes.forEach(sz => {
-      const fo = appData.endplatePrices.folded[sz];
-      const fl = appData.endplatePrices.flat[sz];
+      const fo = appData.endplatePrices.folded && appData.endplatePrices.folded[sz];
+      const fl = appData.endplatePrices.flat && appData.endplatePrices.flat[sz];
       const uc = appData.endplatePrices.uChannel && appData.endplatePrices.uChannel[sz];
       if (fo) epRows.push(["Folded", sz, fo.enabled !== false, fo.code, fo.desc, fo.thickness || (sz >= 400 ? 4 : 3), Number((fo.price || 0).toFixed(4))]);
       if (fl) epRows.push(["Flat", sz, fl.enabled !== false, fl.code, fl.desc, fl.thickness || (sz >= 400 ? 4 : 3), Number((fl.price || 0).toFixed(4))]);
@@ -602,7 +625,6 @@
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(compRows), "Components");
 
-    // Preserve imported chart & endplate lookup sheets ("95mm Endplate lookup", "glav", "platisol")
     if (Array.isArray(appData.preservedSheets)) {
       appData.preservedSheets.forEach(ps => {
         if (!wb.Sheets[ps.name] && Array.isArray(ps.aoa)) {

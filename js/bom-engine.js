@@ -30,14 +30,12 @@
     const minH = dataset.heights[0];
     const maxH = dataset.heights[dataset.heights.length - 1];
 
-    if (chartW > maxW || chartH > maxH) return "";
-    const targetW = Math.max(minW, chartW);
-    const targetH = Math.max(minH, chartH);
+    if (chartW < minW || chartW > maxW || chartH < minH || chartH > maxH) return "";
 
-    let wIdx = dataset.widths.indexOf(targetW);
-    if (wIdx < 0) wIdx = dataset.widths.findIndex(x => x >= targetW);
-    let hIdx = dataset.heights.indexOf(targetH);
-    if (hIdx < 0) hIdx = dataset.heights.findIndex(x => x >= targetH);
+    let wIdx = dataset.widths.indexOf(chartW);
+    if (wIdx < 0) wIdx = dataset.widths.findIndex(x => x >= chartW);
+    let hIdx = dataset.heights.indexOf(chartH);
+    if (hIdx < 0) hIdx = dataset.heights.findIndex(x => x >= chartH);
 
     if (wIdx < 0 || hIdx < 0 || !dataset.rows[hIdx]) return "";
     return dataset.rows[hIdx][wIdx] ?? "";
@@ -192,13 +190,25 @@
     const ranges = Evo.state.appData.endplateRanges;
     if (!ranges || !ranges.length) return null;
 
-    let chosenSize = ranges[ranges.length - 1].size;
-    for (const r of ranges) {
+    const sortedRanges = ranges.slice().sort((a, b) => a.maxClear - b.maxClear || a.size - b.size);
+    const minClear = Math.min.apply(null, sortedRanges.map(r => r.minClear));
+    const maxClear = Math.max.apply(null, sortedRanges.map(r => r.maxClear));
+
+    if (h < minClear || h > maxClear) {
+      return { outOfRange: true, minClear, maxClear };
+    }
+
+    let chosenSize = null;
+    for (const r of sortedRanges) {
       if (h <= r.maxClear) {
         chosenSize = r.size;
         break;
       }
     }
+    if (chosenSize === null) {
+      return { outOfRange: true, minClear, maxClear };
+    }
+
     const isHalfBrake = norm(sbNameRaw).includes("1/2 rd");
     const motorTorqueMax = motorObj ? motorObj.tMax : 0;
     const motorIs230Plus = motorTorqueMax >= 230 || norm(motorNameRaw).includes("230") || norm(motorNameRaw).includes("350");
@@ -213,6 +223,50 @@
 
     return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
   }
+
+  Evo.getMainGridHeights = function () {
+    const ranges = Evo.state.appData.endplateRanges;
+    if (!ranges || !ranges.length) return [];
+    const maxClear = Math.max.apply(null, ranges.map(r => r.maxClear));
+    const heights = [];
+    for (let h = 2000; h <= maxClear; h += 100) {
+      heights.push(h);
+    }
+    if (maxClear >= 2000 && heights[heights.length - 1] !== maxClear) {
+      heights.push(maxClear);
+    }
+    return heights;
+  };
+
+  Evo.getCustomBounds = function (finish) {
+    const appData = Evo.state.appData;
+    const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
+    const ranges = appData.endplateRanges || [];
+
+    const minW = (charts && charts.motor && charts.motor.widths.length)
+      ? charts.motor.widths[0]
+      : 1000;
+    const maxW = (charts && charts.motor && charts.motor.widths.length)
+      ? charts.motor.widths[charts.motor.widths.length - 1]
+      : 8100;
+
+    const chartMinH = (charts && charts.motor && charts.motor.heights.length)
+      ? charts.motor.heights[0]
+      : 1000;
+    const epMinH = ranges.length
+      ? Math.min.apply(null, ranges.map(r => r.minClear))
+      : 1000;
+    const epMaxH = ranges.length
+      ? Math.max.apply(null, ranges.map(r => r.maxClear))
+      : 4850;
+
+    return {
+      minW,
+      maxW,
+      minH: Math.max(chartMinH, epMinH),
+      maxH: epMaxH
+    };
+  };
 
   Evo.computeFixedCost = function (r) {
     if (r.totalCost && r.totalCost > 0 && !(r.waste > 0)) return r.totalCost;
@@ -255,6 +309,29 @@
       return { valid: false, reason: "out_of_capacity", finish, w, h, motorName: motorNameRaw || "---", sbName: sbNameRaw || "-", axleSize: axleSizeRaw || "" };
     }
 
+    const motorObj = resolveMotor(motorNameRaw);
+    const rawMotorObj = appData.motors.find(
+      m => norm(m.lookupName || m.name) === norm(motorNameRaw) || norm(m.name) === norm(motorNameRaw)
+    ) || null;
+    const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
+
+    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
+    if (!endplateRes) {
+      return { valid: false, reason: "missing_endplates", finish, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
+    }
+    if (endplateRes.outOfRange) {
+      return {
+        valid: false,
+        reason: "exceeds_endplate_height",
+        minClear: endplateRes.minClear,
+        maxClear: endplateRes.maxClear,
+        finish, w, h,
+        motorName: motorNameRaw,
+        sbName: sbNameRaw,
+        axleSize: axleSizeRaw
+      };
+    }
+
     const axleMode = opts.axleOnlyMode || "none";
     const isCurtainOnly = axleMode === "curtain_only";
     const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
@@ -262,19 +339,9 @@
     const includeEndplates = !isCurtainOnly && axleMode !== "no_ep";
     const includeSafetyBrake = !isCurtainOnly && axleMode !== "no_sb";
 
-    const motorObj = resolveMotor(motorNameRaw);
-    const rawMotorObj = appData.motors.find(
-      m => norm(m.lookupName || m.name) === norm(motorNameRaw) || norm(m.name) === norm(motorNameRaw)
-    ) || null;
-    const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
-
     const backOfGuidesMm = w + 2 * C.GUIDE_WIDTH_MM;
     const backOfAnglesMm = backOfGuidesMm + 2 * C.ANGLE_THICK_MM;
     const sbRes = resolveSafetyBrake(sbNameRaw, axleSizeRaw);
-    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
-    if (!endplateRes) {
-      return { valid: false, reason: "missing_endplates", finish, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
-    }
 
     const has4InchBarrel = is4InchBarrel(axleSizeRaw);
     const plateSize = endplateRes.plate60 ? 60 : 40;
