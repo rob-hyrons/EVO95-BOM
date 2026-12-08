@@ -19,6 +19,15 @@
     return axleSize;
   }
 
+  function getMotorDataset(charts, motorType) {
+    if (!charts) return null;
+    if (motorType === "somfy") {
+      return (charts.somfyMotor && charts.somfyMotor.rows.length) ? charts.somfyMotor : null;
+    }
+    if (charts.nrgMotor && charts.nrgMotor.rows.length) return charts.nrgMotor;
+    return (charts.motor && charts.motor.rows.length) ? charts.motor : null;
+  }
+
   function lookupChartValue(dataset, w, h) {
     if (!dataset || !dataset.widths || !dataset.widths.length || !dataset.heights || !dataset.heights.length || !dataset.rows.length) {
       return "";
@@ -58,11 +67,15 @@
     const appData = Evo.state.appData;
     if (!motorName || motorName === "---" || motorName === "-") return null;
     const target = norm(motorName);
-    const exact = appData.motors.find(m => norm(m.lookupName || m.name) === target || norm(m.name) === target);
+    const exact = appData.motors.find(m =>
+      norm(m.lookupName || "") === target ||
+      norm(m.name || "") === target ||
+      norm(m.code || "") === target
+    );
     if (!exact) return null;
     if (exact.enabled !== false) return exact;
     const sameTier = appData.motors
-      .filter(m => m.enabled !== false && m.tMax === exact.tMax)
+      .filter(m => m.enabled !== false && norm(m.manufacturer) === norm(exact.manufacturer) && m.tMax === exact.tMax)
       .sort((a, b) => a.price - b.price);
     return sameTier.length ? sameTier[0] : null;
   }
@@ -238,20 +251,21 @@
     return heights;
   };
 
-  Evo.getCustomBounds = function (finish) {
+  Evo.getCustomBounds = function (finish, motorType) {
     const appData = Evo.state.appData;
     const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
+    const motorDs = getMotorDataset(charts, motorType || "nrg");
     const ranges = appData.endplateRanges || [];
 
-    const minW = (charts && charts.motor && charts.motor.widths.length)
-      ? charts.motor.widths[0]
+    const minW = (motorDs && motorDs.widths.length)
+      ? motorDs.widths[0]
       : 1000;
-    const maxW = (charts && charts.motor && charts.motor.widths.length)
-      ? charts.motor.widths[charts.motor.widths.length - 1]
+    const maxW = (motorDs && motorDs.widths.length)
+      ? motorDs.widths[motorDs.widths.length - 1]
       : 8100;
 
-    const chartMinH = (charts && charts.motor && charts.motor.heights.length)
-      ? charts.motor.heights[0]
+    const chartMinH = (motorDs && motorDs.heights.length)
+      ? motorDs.heights[0]
       : 1000;
     const epMinH = ranges.length
       ? Math.min.apply(null, ranges.map(r => r.minClear))
@@ -278,46 +292,54 @@
     return (r.qty || 1) * (r.cost || 0);
   };
 
-  Evo.hasChartDataForFinish = function (finish) {
+  Evo.hasChartDataForFinish = function (finish, motorType) {
     const appData = Evo.state.appData;
     const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
-    return !!(charts && charts.motor && charts.motor.rows.length && appData.endplateRanges && appData.endplateRanges.length);
+    const motorDs = getMotorDataset(charts, motorType || "nrg");
+    return !!(motorDs && motorDs.rows.length && appData.endplateRanges && appData.endplateRanges.length);
   };
 
   Evo.hasAnyChartData = function () {
-    return Evo.hasChartDataForFinish("galv") || Evo.hasChartDataForFinish("plastisol");
+    return Evo.hasChartDataForFinish("galv", "nrg")
+      || Evo.hasChartDataForFinish("galv", "somfy")
+      || Evo.hasChartDataForFinish("plastisol", "nrg")
+      || Evo.hasChartDataForFinish("plastisol", "somfy");
   };
 
   Evo.calculateBOM = function (w, h, opts) {
     const appData = Evo.state.appData;
     const finish = opts.finish === "plastisol" ? "plastisol" : "galv";
+    const motorType = opts.motorType === "somfy" ? "somfy" : "nrg";
     const charts = appData.chartsByFinish ? appData.chartsByFinish[finish] : null;
+    const motorDs = getMotorDataset(charts, motorType);
 
-    if (!charts || !charts.motor || !charts.motor.rows.length) {
-      return { valid: false, reason: "missing_chart", finish, w, h, motorName: "---", sbName: "-", axleSize: "" };
+    if (!motorDs) {
+      return { valid: false, reason: "missing_chart", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
     }
     if (!appData.endplateRanges || !appData.endplateRanges.length) {
-      return { valid: false, reason: "missing_endplates", finish, w, h, motorName: "---", sbName: "-", axleSize: "" };
+      return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
     }
 
-    const motorNameRaw = lookupChartValue(charts.motor, w, h);
+    const motorNameRaw = lookupChartValue(motorDs, w, h);
     const axleSizeRaw  = lookupChartValue(charts.axle, w, h);
     const sbNameRaw    = lookupChartValue(charts.sb, w, h);
     const torqueVal    = charts.torque && charts.torque.rows.length ? lookupChartValue(charts.torque, w, h) : null;
 
     if (!motorNameRaw || motorNameRaw === "---" || !sbNameRaw || sbNameRaw === "-" || !axleSizeRaw) {
-      return { valid: false, reason: "out_of_capacity", finish, w, h, motorName: motorNameRaw || "---", sbName: sbNameRaw || "-", axleSize: axleSizeRaw || "" };
+      return { valid: false, reason: "out_of_capacity", finish, motorType, w, h, motorName: motorNameRaw || "---", sbName: sbNameRaw || "-", axleSize: axleSizeRaw || "" };
     }
 
     const motorObj = resolveMotor(motorNameRaw);
-    const rawMotorObj = appData.motors.find(
-      m => norm(m.lookupName || m.name) === norm(motorNameRaw) || norm(m.name) === norm(motorNameRaw)
+    const rawMotorObj = appData.motors.find(m =>
+      norm(m.lookupName || "") === norm(motorNameRaw) ||
+      norm(m.name || "") === norm(motorNameRaw) ||
+      norm(m.code || "") === norm(motorNameRaw)
     ) || null;
     const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
 
     const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
     if (!endplateRes) {
-      return { valid: false, reason: "missing_endplates", finish, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
+      return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
     }
     if (endplateRes.outOfRange) {
       return {
@@ -325,7 +347,7 @@
         reason: "exceeds_endplate_height",
         minClear: endplateRes.minClear,
         maxClear: endplateRes.maxClear,
-        finish, w, h,
+        finish, motorType, w, h,
         motorName: motorNameRaw,
         sbName: sbNameRaw,
         axleSize: axleSizeRaw
@@ -655,7 +677,7 @@
         const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, r.cost, opts.includeWaste);
         waste = wRes.wasteCost;
         wasteRule = wRes.rule;
-} else if (rk === "CS950S1") {
+      } else if (rk === "CS950S1") {
         rowTypeClass = "wh-row";
         if (finish === "plastisol") {
           const epExtra = appData.extraPrices;
@@ -1055,6 +1077,7 @@
     return {
       valid: true,
       finish,
+      motorType,
       w, h,
       axleMode,
       isAxleOnly,
