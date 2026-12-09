@@ -1450,15 +1450,17 @@
     });
   });
 
-  document.getElementById("openPlanViewBtn").addEventListener("click", Evo.openPlanViewModal);
+document.getElementById("openPlanViewBtn").addEventListener("click", Evo.openPlanViewModal);
   const openSectionBtn = document.getElementById("openSectionViewBtn");
   if (openSectionBtn) openSectionBtn.addEventListener("click", Evo.openSectionViewModal);
 
-  document.getElementById("closePlanModalBtn").addEventListener("click", () => {
+  const closePlanModal = () => {
     document.getElementById("planModal").classList.remove("active");
-  });
+    document.getElementById("planModalBody").innerHTML = "";
+  };
+  document.getElementById("closePlanModalBtn").addEventListener("click", closePlanModal);
   document.getElementById("planModal").addEventListener("click", e => {
-    if (e.target.id === "planModal") document.getElementById("planModal").classList.remove("active");
+    if (e.target.id === "planModal") closePlanModal();
   });
   document.getElementById("downloadSvgBtn").addEventListener("click", () => {
     const isSec = Evo.state.activeModalType === "section";
@@ -1474,6 +1476,209 @@
     a.click();
     URL.revokeObjectURL(url);
   });
+
+  function printSelectedBomPdf() {
+    const selectedCell = Evo.state.selectedCell;
+    if (!selectedCell || !selectedCell.result || !selectedCell.result.valid) {
+      alert("Select a cell or calculate a custom size BOM first.");
+      return;
+    }
+
+    const res = selectedCell.result;
+    const t = computeDrawerTotals();
+    const opts = t.opts;
+    const drawerState = Evo.state.drawerState;
+    const printSheet = document.getElementById("printSheet");
+    const planModalBody = document.getElementById("planModalBody");
+    if (!printSheet) return;
+
+    if (planModalBody) {
+      document.getElementById("planModal").classList.remove("active");
+      planModalBody.innerHTML = "";
+    }
+
+    const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " (Powder Coated)" : "");
+    const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
+    const guideCutMm = (res.effectiveH || (res.h + 100)) + 30;
+    const todayStr = new Date().toLocaleDateString("en-GB");
+
+    const activeStdRows = res.lines
+      .filter(l => !l.omitted && !drawerState.deselectedKeys.has(l.lineKey))
+      .map(l => `
+        <tr>
+          <td><code>${escapeHtml(l.code || "-")}</code></td>
+          <td>${escapeHtml(l.desc)}</td>
+          <td class="num">${l.qty}</td>
+          <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
+          <td class="num">${l.matCost.toFixed(2)}</td>
+          <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
+          <td class="num"><strong>${l.lineTotal.toFixed(2)}</strong></td>
+          <td>${escapeHtml(l.ruleTag)}</td>
+        </tr>
+      `).join("");
+
+    const activeCustomRows = drawerState.customLines
+      .filter(cl => cl.enabled)
+      .map(cl => {
+        const lineTot = (Number(cl.qty) || 0) * (Number(cl.cost) || 0);
+        return `
+          <tr>
+            <td><code>${escapeHtml(cl.code || "-")}</code></td>
+            <td>${escapeHtml(cl.desc || "Custom Item")}</td>
+            <td class="num">${cl.qty}</td>
+            <td class="num">-</td>
+            <td class="num">${lineTot.toFixed(2)}</td>
+            <td class="num">-</td>
+            <td class="num"><strong>${lineTot.toFixed(2)}</strong></td>
+            <td>Custom</td>
+          </tr>
+        `;
+      }).join("");
+
+    const mfgRows = (res.mfgBreakdown || []).map(s => `
+      <tr>
+        <td><strong>${escapeHtml(s.name)}</strong></td>
+        <td><code>${escapeHtml(s.formula)}</code></td>
+        <td class="num">${s.time.toFixed(2)} min</td>
+        <td class="num">${fmtGBP(s.cost, false)}</td>
+      </tr>
+    `).join("");
+
+    const ep = res.endplateRes;
+    const epSpecText = res.includeEndplates
+      ? `${ep.size}mm (L:${ep.left.offsetMm}/${ep.left.style}, R:${ep.right.offsetMm}/${ep.right.style})`
+      : "Excluded";
+
+    printSheet.innerHTML = `
+      <div class="print-header">
+        <div>
+          <h1>Securodoor Evo 95 — BOM &amp; Technical Drawings</h1>
+          <div class="print-sub">
+            Clear Opening: <strong>${res.w} &times; ${res.h} mm</strong> &bull;
+            Finish: <strong>${escapeHtml(finishLabel)}</strong> &bull;
+            Motor Type: <strong>${motorLabel}</strong> &bull;
+            Mode: <strong>${escapeHtml(C.AXLE_MODE_LABELS[res.axleMode])}</strong>
+          </div>
+        </div>
+        <div class="print-meta-right">
+          <div>Printed: ${escapeHtml(todayStr)}</div>
+          <div>Source: ${escapeHtml(Evo.state.appData.sourceName || "")}</div>
+        </div>
+      </div>
+
+      <div class="print-spec-grid">
+        <div class="print-spec-box"><div class="k">Overall Endplates</div><div class="v">${res.overallEndplatesMm} &times; ${res.overallHeightMm} mm</div></div>
+        <div class="print-spec-box"><div class="k">Guide Cut (H+100+30)</div><div class="v">${guideCutMm} mm</div></div>
+        <div class="print-spec-box"><div class="k">Curtain (95mm)</div><div class="v">${res.slatQty} slats @ ${res.curtainWidthMm} mm</div></div>
+        <div class="print-spec-box"><div class="k">Endplate Setup</div><div class="v">${escapeHtml(epSpecText)}</div></div>
+        <div class="print-spec-box"><div class="k">Motor</div><div class="v">${escapeHtml(res.motorName)}</div></div>
+        <div class="print-spec-box"><div class="k">Axle Cut</div><div class="v">${escapeHtml(res.axleSize)} @ ${axleLenLabel} mm</div></div>
+        <div class="print-spec-box"><div class="k">Safety Brake</div><div class="v">${escapeHtml(res.includeSafetyBrake ? res.sbName : "Excluded")}</div></div>
+        <div class="print-spec-box"><div class="k">SB Shaft</div><div class="v">${escapeHtml(res.includeSafetyBrake && res.sbRes ? (res.sbRes.shaftCode || "-") : "-")}</div></div>
+      </div>
+
+      <div class="print-summary-grid">
+        <div class="print-sum-card blue">
+          <div class="k">BOM Cost</div>
+          <div class="v">${fmtGBP(t.bomCost, false)}</div>
+          <div class="sub">Mat: ${fmtGBP(t.matTotal, false)} &bull; Waste: ${fmtGBP(t.wasteTotal, false)}</div>
+        </div>
+        <div class="print-sum-card green">
+          <div class="k">Net Cost (${opts.marginPct}% Margin)</div>
+          <div class="v">${fmtGBP(t.netCost, false)}</div>
+          <div class="sub">Profit: ${fmtGBP(t.netCost - t.bomCost, false)}</div>
+        </div>
+        <div class="print-sum-card amber">
+          <div class="k">Retail Price (${opts.discountPct}% Disc.)</div>
+          <div class="v">${fmtGBP(t.retailPrice, false)}</div>
+          <div class="sub">Less ${opts.discountPct}% = ${fmtGBP(t.netCost, false)}</div>
+        </div>
+        <div class="print-sum-card purple">
+          <div class="k">Mfg Time &amp; Cost</div>
+          <div class="v">${res.mfgTimeMin.toFixed(1)} min / ${fmtGBP(res.mfgCost, false)}</div>
+          <div class="sub">${res.mfgHours.toFixed(2)} hrs @ ${fmtGBP(res.mfgRatePerHr, false)}/hr</div>
+        </div>
+      </div>
+
+      <div class="print-section-title">Bill of Materials</div>
+      <table class="print-table">
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Description</th>
+            <th class="num">Qty</th>
+            <th class="num">Len (mm)</th>
+            <th class="num">Mat (&pound;)</th>
+            <th class="num">Waste (&pound;)</th>
+            <th class="num">Total (&pound;)</th>
+            <th>Rule</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${activeStdRows}
+          ${activeCustomRows}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4" class="num">TOTALS</td>
+            <td class="num">${t.matTotal.toFixed(2)}</td>
+            <td class="num">${t.wasteTotal.toFixed(2)}</td>
+            <td class="num">${t.bomCost.toFixed(2)}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <div class="print-section-title">Manufacturing Time &amp; Cost Breakdown (95mm Industrial)</div>
+      <table class="print-table">
+        <thead>
+          <tr>
+            <th>Process</th>
+            <th>Formula</th>
+            <th class="num">Time (min)</th>
+            <th class="num">Cost (&pound;)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${mfgRows}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2" class="num">TOTAL MANUFACTURING</td>
+            <td class="num">${res.mfgTimeMin.toFixed(2)} min (${res.mfgHours.toFixed(2)} hrs)</td>
+            <td class="num">${fmtGBP(res.mfgCost, false)}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <div class="print-drawings-page">
+        <div class="print-drawing-block">
+          <h2>Plan View Drawing &mdash; Clear Opening ${res.w} &times; ${res.h} mm</h2>
+          <div class="print-drawing-wrap plan">${Evo.buildPlanViewSVG(res)}</div>
+        </div>
+        <div class="print-drawing-block">
+          <h2>Section View Drawing &mdash; Clear Opening ${res.h} mm + 100 mm Hang Down + ${ep.size} mm Endplate</h2>
+          <div class="print-drawing-wrap section">${Evo.buildSectionViewSVG(res)}</div>
+        </div>
+      </div>
+    `;
+
+    const prevTitle = document.title;
+    document.title = `BOM-${res.w}x${res.h}-${res.finish}-${res.motorType}`;
+    const cleanup = () => {
+      document.title = prevTitle;
+      printSheet.innerHTML = "";
+    };
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.print();
+  }
+
+  const printBomPdfBtn = document.getElementById("printBomPdfBtn");
+  if (printBomPdfBtn) {
+    printBomPdfBtn.addEventListener("click", printSelectedBomPdf);
+  }
+  
 
   function handleImportedFile(file) {
     Evo.parseExcelFile(file, name => {
