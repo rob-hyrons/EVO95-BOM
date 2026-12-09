@@ -261,25 +261,11 @@
     const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
     const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
 
-    // Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
+// Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
     const assemblyRate = isPowderCoated ? 1.9375 : 1.1875;
-    let windLockPairs = 0;
-    let windLockTime = 0;
-    let assemblyLabel = isPowderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
-    let assemblyFormula = `(${slatQty} * ${assemblyRate}) + 42`;
-
-    if (w >= 4000) {
-      let pairs = 4;
-      if (slatQty > 8) {
-        pairs += Math.ceil((slatQty - 8) / 8);
-      }
-      windLockPairs = Math.max(0, pairs - 1);
-      windLockTime = windLockPairs * 2;
-      assemblyLabel += ` (incl. ${windLockPairs} Wind Lock pairs)`;
-      assemblyFormula += ` + (${windLockPairs} * 2 Wind Locks)`;
-    }
-
-    const assemblyTotalTime = (slatQty * assemblyRate) + 42 + windLockTime;
+    const assemblyLabel = isPowderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
+    const assemblyFormula = `(${slatQty} * ${assemblyRate}) + 42`;
+    const assemblyTotalTime = (slatQty * assemblyRate) + 42;
 
     // Axle Manufacturing: (Width_m * 4.75) + 40
     // + 5 min if 230 or 350 Nm motor
