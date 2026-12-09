@@ -386,8 +386,15 @@
     if (!selectedCell || !selectedCell.result || !selectedCell.result.valid) return;
     const res = selectedCell.result;
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
+    const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
+    Evo.state.activeModalType = "plan";
+
     document.getElementById("planModalTitle").textContent =
-      `Plan View — Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()})`;
+      `Plan View — Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
+    const noteEl = document.getElementById("planModalFooterNote");
+    if (noteEl) {
+      noteEl.innerHTML = "Plan view (looking down) &bull; Detailed Guide, Angle, Endplate, Barrel Cut &amp; Reveal Fixing Assembly &bull; All dimensions in mm";
+    }
     document.getElementById("planModalBody").innerHTML = `
       <div class="plan-dims-strip">
         <div class="plan-dim-badge">C/O Width: <strong>${res.w} mm</strong></div>
@@ -399,6 +406,147 @@
         <div class="plan-dim-badge">End Plate: <strong>${res.endplateRes.size} mm</strong></div>
       </div>
       ${Evo.buildPlanViewSVG(res)}
+    `;
+    document.getElementById("planModal").classList.add("active");
+  };
+
+  Evo.buildSectionViewSVG = function (res) {
+    const epSize = res.endplateRes.size;
+    const epVis = Math.round(epSize * 0.36);
+    const hangVis = 36; // 100mm hang down at 0.36 scale
+    const openVis = 340;
+
+    const yFloor = 580;
+    const yOpenTop = yFloor - openVis;
+    const yEpBot = yOpenTop - hangVis;
+    const yEpTop = yEpBot - epVis;
+
+    const xGuideL = 275;
+    const guideVisW = 34; // 83mm guide
+    const xGuideR = xGuideL + guideVisW;
+    const xEpR = xGuideL + epVis;
+    const cham = Math.round(epVis * 0.22);
+
+    const coilCx = xGuideL + Math.round(epVis * 0.56);
+    const coilCy = yEpTop + Math.round(epVis * 0.48);
+    const axleR = Math.max(12, Math.round(epVis * 0.14));
+    const coilR = Math.round(epVis * 0.34);
+
+    const guideCutMm = (res.effectiveH || (res.h + 100)) + 30;
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " / Powder Coated" : "");
+
+    const vDim = (x, y1, y2, label) => {
+      const mid = (y1 + y2) / 2;
+      return `
+        <line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="#0f172a" stroke-width="1.25" marker-start="url(#secArrowU)" marker-end="url(#secArrowD)" />
+        <text x="${x - 8}" y="${mid}" text-anchor="middle" transform="rotate(-90 ${x - 8} ${mid})" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">${escapeHtml(label)}</text>
+      `;
+    };
+
+    return `
+      <svg id="sectionViewSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 620" width="100%" style="max-width:740px;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;">
+        <defs>
+          <marker id="secArrowU" markerWidth="6.5" markerHeight="9" refX="3.25" refY="0.5" orient="auto">
+            <polygon points="0 9, 3.25 0, 6.5 9" fill="#0f172a" />
+          </marker>
+          <marker id="secArrowD" markerWidth="6.5" markerHeight="9" refX="3.25" refY="8.5" orient="auto">
+            <polygon points="0 0, 6.5 0, 3.25 9" fill="#0f172a" />
+          </marker>
+        </defs>
+
+        <!-- Floor Line -->
+        <line x1="170" y1="${yFloor}" x2="420" y2="${yFloor}" stroke="#0f172a" stroke-width="1.4" />
+
+        <!-- Dimension Witness Lines (Left) -->
+        <line x1="88" y1="${yEpTop}" x2="${xGuideL - 4}" y2="${yEpTop}" stroke="#64748b" stroke-width="0.9" />
+        <line x1="88" y1="${yEpBot}" x2="${xGuideL - 4}" y2="${yEpBot}" stroke="#64748b" stroke-width="0.9" />
+        <line x1="88" y1="${yOpenTop}" x2="${xGuideL - 4}" y2="${yOpenTop}" stroke="#64748b" stroke-width="0.9" />
+        <line x1="88" y1="${yFloor}" x2="170" y2="${yFloor}" stroke="#64748b" stroke-width="0.9" />
+
+        <!-- Vertical Dimension Chain (Endplate / 100 Hang-Down / Clear Opening) -->
+        ${vDim(106, yEpTop, yEpBot, `${epSize}`)}
+        ${vDim(106, yEpBot, yOpenTop, "100")}
+        ${vDim(106, yOpenTop, yFloor, `${res.h}`)}
+
+        <!-- 83mm Vertical Guide Channel (CS954S0) -->
+        <rect x="${xGuideL}" y="${yEpBot}" width="${guideVisW}" height="${yFloor - yEpBot}" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2" />
+        <line x1="${xGuideL + 10}" y1="${yEpBot}" x2="${xGuideL + 10}" y2="${yFloor}" stroke="#475569" stroke-width="1" />
+        <line x1="${xGuideR - 10}" y1="${yEpBot}" x2="${xGuideR - 10}" y2="${yFloor}" stroke="#475569" stroke-width="1" />
+        <!-- 30mm Guide Belling Flare -->
+        <path d="M ${xGuideL + 4} ${yEpBot} Q ${xGuideL - 3} ${yEpBot + 10} ${xGuideL} ${yEpBot + 18}" fill="none" stroke="#1d4ed8" stroke-width="1.4" />
+
+        <!-- Dynamic Chamfered Endplate -->
+        <polygon points="${xGuideL},${yEpTop} ${xEpR - cham},${yEpTop} ${xEpR},${yEpTop + cham} ${xEpR},${yEpBot - cham} ${xEpR - cham},${yEpBot} ${xGuideL},${yEpBot}"
+                 fill="#f8fafc" stroke="#0f172a" stroke-width="1.35" />
+        <line x1="${xGuideR}" y1="${yEpBot}" x2="${xEpR - cham}" y2="${yEpBot}" stroke="#ea580c" stroke-width="2.2" />
+        <line x1="${xEpR - cham}" y1="${yEpBot}" x2="${xEpR}" y2="${yEpBot - cham}" stroke="#ea580c" stroke-width="2.2" />
+
+        <!-- Axle Barrel & Coiled 95mm Curtain -->
+        <circle cx="${coilCx}" cy="${coilCy}" r="${coilR}" fill="none" stroke="#334155" stroke-width="4" stroke-dasharray="12 4" />
+        <circle cx="${coilCx}" cy="${coilCy}" r="${Math.max(axleR + 4, coilR - 8)}" fill="none" stroke="#475569" stroke-width="2.5" stroke-dasharray="9 3" />
+        <circle cx="${coilCx}" cy="${coilCy}" r="${axleR}" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+        <circle cx="${coilCx}" cy="${coilCy}" r="${Math.max(8, axleR - 4)}" fill="#ffffff" stroke="#64748b" stroke-width="1" />
+
+        <!-- Curtain Dropping Into 100mm Hang-Down Zone + Bottom Bar & Seal -->
+        <path d="M ${coilCx - coilR + 2} ${coilCy + 2} Q ${xGuideL + 17} ${yEpBot - 14} ${xGuideL + 17} ${yEpBot}"
+              fill="none" stroke="#0f172a" stroke-width="3.5" />
+        <rect x="${xGuideL + 13}" y="${yEpBot}" width="8" height="${hangVis - 6}" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.1" />
+        <circle cx="${xGuideL + 17}" cy="${yOpenTop - 3}" r="3.2" fill="#334155" stroke="#0f172a" stroke-width="0.9" />
+
+        <!-- Right-hand Callout Annotations -->
+        <g font-family="sans-serif" font-size="11.5" fill="#0f172a">
+          <rect x="465" y="70" width="250" height="228" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
+          <text x="482" y="96" font-size="13" font-weight="700" fill="#1d4ed8">Section Specification</text>
+          <line x1="482" y1="104" x2="698" y2="104" stroke="#e2e8f0" stroke-width="1" />
+
+          <text x="482" y="126" fill="#475569">Clear Opening (H):</text>
+          <text x="698" y="126" text-anchor="end" font-family="monospace" font-weight="700">${res.h} mm</text>
+
+          <text x="482" y="150" fill="#475569">Static Hang Down:</text>
+          <text x="698" y="150" text-anchor="end" font-family="monospace" font-weight="700">100 mm</text>
+
+          <text x="482" y="174" fill="#475569">Dynamic Endplate:</text>
+          <text x="698" y="174" text-anchor="end" font-family="monospace" font-weight="700">${epSize} &times; ${epSize} mm</text>
+
+          <text x="482" y="198" fill="#475569">Overall Height:</text>
+          <text x="698" y="198" text-anchor="end" font-family="monospace" font-weight="700" fill="#065f46">${res.overallHeightMm} mm</text>
+
+          <text x="482" y="222" fill="#475569">Guide Channel (+30mm):</text>
+          <text x="698" y="222" text-anchor="end" font-family="monospace" font-weight="700" fill="#1d4ed8">${guideCutMm} mm</text>
+
+          <text x="482" y="246" fill="#475569">Curtain (95mm Slats):</text>
+          <text x="698" y="246" text-anchor="end" font-family="monospace" font-weight="700">${res.slatQty} slats</text>
+
+          <text x="482" y="270" fill="#475569">Finish:</text>
+          <text x="698" y="270" text-anchor="end" font-weight="600">${escapeHtml(finishLabel)}</text>
+        </g>
+      </svg>
+    `;
+  };
+
+  Evo.openSectionViewModal = function () {
+    const selectedCell = Evo.state.selectedCell;
+    if (!selectedCell || !selectedCell.result || !selectedCell.result.valid) return;
+    const res = selectedCell.result;
+    const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
+    const guideCutMm = (res.effectiveH || (res.h + 100)) + 30;
+    Evo.state.activeModalType = "section";
+
+    document.getElementById("planModalTitle").textContent =
+      `Section View — Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
+    const noteEl = document.getElementById("planModalFooterNote");
+    if (noteEl) {
+      noteEl.innerHTML = "Section view (side profile) &bull; Clear Opening + 100mm Static Hang Down + Dynamic Endplate &bull; All dimensions in mm";
+    }
+    document.getElementById("planModalBody").innerHTML = `
+      <div class="plan-dims-strip">
+        <div class="plan-dim-badge">Clear Opening: <strong>${res.h} mm</strong></div>
+        <div class="plan-dim-badge">Hang Down: <strong>100 mm</strong></div>
+        <div class="plan-dim-badge">End Plate: <strong>${res.endplateRes.size} mm</strong></div>
+        <div class="plan-dim-badge">Guide Cut (H+100+30): <strong>${guideCutMm} mm</strong></div>
+        <div class="plan-dim-badge">Overall Height: <strong>${res.overallHeightMm} mm</strong></div>
+      </div>
+      ${Evo.buildSectionViewSVG(res)}
     `;
     document.getElementById("planModal").classList.add("active");
   };

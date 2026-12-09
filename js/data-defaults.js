@@ -10,6 +10,9 @@
   for (let h = 2000; h <= 7000; h += 100) GRID_HEIGHTS.push(h);
 
   Evo.CONSTANTS = {
+    MAX_WIDTH_MM: 7000,
+    HANG_DOWN_MM: 100,
+    GUIDE_BELLING_MM: 30,
     GUIDE_WIDTH_MM: 83,
     ANGLE_THICK_MM: 5,
     CURTAIN_OVERHANG_MM: 127, // 63.5mm each side
@@ -129,12 +132,26 @@
       m6CskScrewDesc: "M6 X 20 CSK Sckt head screws BZP",
       m6CskScrewPrice: 0.03,
       m6CskScrewEnabled: true,
-	  
-	  plastisolLathCode: "CS950P1",
-	  plastisolLathDesc: "95mm WM Plastisol",
+
+      plastisolLathCode: "CS950P1",
+      plastisolLathDesc: "95mm WM Plastisol",
       plastisolLathPricePerM: 3.15,
-      plastisolLathEnabled: true
-	  
+      plastisolLathEnabled: true,
+
+      pcCurtainCode: "PC-CURTAIN",
+      pcCurtainDesc: "Powder Coating — Curtain (per m²)",
+      pcCurtainPricePerM2: 6.92,
+      pcCurtainEnabled: true,
+
+      pcBottomLathCode: "PC-BOTTOM",
+      pcBottomLathDesc: "Powder Coating — Bottom Lath (per m)",
+      pcBottomLathPricePerM: 1.73,
+      pcBottomLathEnabled: true,
+
+      pcGuidesCode: "PC-GUIDES",
+      pcGuidesDesc: "Powder Coating — Guides (per m)",
+      pcGuidesPricePerM: 1.73,
+      pcGuidesEnabled: true
     };
   };
 
@@ -316,9 +333,12 @@
   Evo.state = {
     appData: Evo.createDefaultPricingData(),
     currentGrid: [],
+    currentGridHeights: [],
     selectedCell: null,
     activePriceView: "bom",
+    activeModalType: "plan",
     fitPageActive: false,
+    tableZoom: 1,
     hasUnsavedPrices: false,
     nextCustomId: 1,
     drawerState: {

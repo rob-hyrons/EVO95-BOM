@@ -20,13 +20,34 @@
     }
   }
 
+  function syncPowderCoatedAvailability() {
+    const isPlastisol = document.getElementById("finishPlastisol").checked;
+    const powderEl = document.getElementById("powderCoated");
+    if (!powderEl) return;
+    if (isPlastisol) {
+      powderEl.checked = false;
+      powderEl.disabled = true;
+      if (powderEl.parentElement) {
+        powderEl.parentElement.style.opacity = "0.45";
+        powderEl.parentElement.style.cursor = "not-allowed";
+      }
+    } else {
+      powderEl.disabled = false;
+      if (powderEl.parentElement) {
+        powderEl.parentElement.style.opacity = "";
+        powderEl.parentElement.style.cursor = "";
+      }
+    }
+  }
+
   function getOptions() {
     const motorEl = document.getElementById("motorType");
     const mfgRateEl = document.getElementById("mfgHourlyRate");
     const powderEl = document.getElementById("powderCoated");
+    const isPlastisol = document.getElementById("finishPlastisol").checked;
     return {
-      finish: document.getElementById("finishPlastisol").checked ? "plastisol" : "galv",
-      powderCoated: !!(powderEl && powderEl.checked),
+      finish: isPlastisol ? "plastisol" : "galv",
+      powderCoated: !!(powderEl && powderEl.checked && !isPlastisol),
       motorType: motorEl ? motorEl.value : "nrg",
       revealLeft: document.getElementById("revealLeft").checked,
       revealRight: document.getElementById("revealRight").checked,
@@ -122,6 +143,7 @@
   }
 
   function renderMatrix() {
+    syncPowderCoatedAvailability();
     const opts = getOptions();
     const axleSelect = document.getElementById("axleOnlyMode");
     axleSelect.classList.toggle("axle-active", opts.axleOnlyMode !== "none");
@@ -346,7 +368,7 @@
 
     document.getElementById("drawerTitle").textContent = `Clear Opening: ${res.w} × ${res.h} mm (${finishLabel} • ${motorLabel})`;
     document.getElementById("drawerSubtitle").textContent =
-      `O/All Endplates: ${res.overallEndplatesMm} × ${res.overallHeightMm} mm • Lath: ${res.curtainWidthMm} mm • ${epSummary}` +
+      `O/All EP: ${res.overallEndplatesMm} × ${res.overallHeightMm} mm (incl. 100mm hang) • Guide: ${(res.effectiveH || res.h + 100) + 30} mm • Lath: ${res.curtainWidthMm} mm • ${epSummary}` +
       (res.torqueVal ? ` • Torque: ${res.torqueVal} Nm` : "");
 
     const modeBanner = res.isPartialBuild
@@ -360,7 +382,7 @@
         <div class="stat-card">
           <div class="k">Curtain Lath (${res.curtainWidthMm} mm)</div>
           <div class="v">${res.slatQty} Slats (95mm)</div>
-          <div class="sub">Cut width: W + 127 mm &bull; Clear H: ${res.h} mm</div>
+          <div class="sub">Cut width: W + 127 mm &bull; H+100: ${res.effectiveH || (res.h + 100)} mm</div>
         </div>
         <div class="stat-card">
           <div class="k">Endlocks &amp; Rivets</div>
@@ -739,6 +761,26 @@
       set: (val) => { appData.extraPrices.plastisolLathPricePerM = val; }
     });
 
+    [
+      { key: "PC-CURTAIN", unit: "£ / m²", p: "pcCurtain", isPerM2: true },
+      { key: "PC-BOTTOM",  unit: "£ / m",  p: "pcBottomLath" },
+      { key: "PC-GUIDES",  unit: "£ / m",  p: "pcGuides" }
+    ].forEach(pc => {
+      const priceProp = pc.isPerM2 ? `${pc.p}PricePerM2` : `${pc.p}PricePerM`;
+      items.push({
+        key: pc.key,
+        get code() { return appData.extraPrices[`${pc.p}Code`]; },
+        get desc() { return appData.extraPrices[`${pc.p}Desc`]; },
+        unit: pc.unit,
+        isEnabled: () => appData.extraPrices[`${pc.p}Enabled`] !== false,
+        setEnabled: (b) => { appData.extraPrices[`${pc.p}Enabled`] = b; },
+        setCode: (v) => { appData.extraPrices[`${pc.p}Code`] = v; },
+        setDesc: (v) => { appData.extraPrices[`${pc.p}Desc`] = v; },
+        get: () => appData.extraPrices[priceProp],
+        set: (val) => { appData.extraPrices[priceProp] = val; }
+      });
+    });
+
     addLinearByLen("CS953S0", 2103, "£ / m");
     addDirectPerM("CS100RR");
     addLinearByLen("CS954S0", 2150, "£ / m");
@@ -866,7 +908,7 @@
     const rangeTable = document.getElementById("endplateRangeInspectTable");
     if (appData.endplateRanges && appData.endplateRanges.length) {
       rangeTable.innerHTML = `
-        <thead><tr><th>Endplate Size (mm)</th><th class="num">Min Clear Opening (mm)</th><th class="num">Max Clear Opening (mm)</th></tr></thead>
+        <thead><tr><th>Endplate Size (mm)</th><th class="num">Min Guide/Hang Height (mm)</th><th class="num">Max Guide/Hang Height (mm)</th></tr></thead>
         <tbody>${appData.endplateRanges.map(r => `
           <tr>
             <td><strong>${r.size} mm</strong></td>
@@ -1005,7 +1047,7 @@
         <tr>
           <th class="cb-col">Avail</th>
           <th>Size &amp; Type</th>
-          <th>Clear Opening</th>
+          <th>Guide/Hang Height</th>
           <th>Thick / Len</th>
           <th>Stock Code</th>
           <th>Description</th>
@@ -1350,7 +1392,6 @@
 
   const customToggle = document.getElementById("customSizeToggle");
   const customBox = document.getElementById("customSizeBox");
-
   const runCustomBOM = () => {
     const opts = getOptions();
     if (!Evo.hasChartDataForFinish(opts.finish, opts.motorType)) {
@@ -1410,6 +1451,9 @@
   });
 
   document.getElementById("openPlanViewBtn").addEventListener("click", Evo.openPlanViewModal);
+  const openSectionBtn = document.getElementById("openSectionViewBtn");
+  if (openSectionBtn) openSectionBtn.addEventListener("click", Evo.openSectionViewModal);
+
   document.getElementById("closePlanModalBtn").addEventListener("click", () => {
     document.getElementById("planModal").classList.remove("active");
   });
@@ -1417,7 +1461,8 @@
     if (e.target.id === "planModal") document.getElementById("planModal").classList.remove("active");
   });
   document.getElementById("downloadSvgBtn").addEventListener("click", () => {
-    const svg = document.getElementById("planViewSvg");
+    const isSec = Evo.state.activeModalType === "section";
+    const svg = document.getElementById(isSec ? "sectionViewSvg" : "planViewSvg");
     const selectedCell = Evo.state.selectedCell;
     if (!svg || !selectedCell) return;
     const xml = new XMLSerializer().serializeToString(svg);
@@ -1425,7 +1470,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `PlanView-${selectedCell.w}x${selectedCell.h}.svg`;
+    a.download = `${isSec ? "SectionView" : "PlanView"}-${selectedCell.w}x${selectedCell.h}.svg`;
     a.click();
     URL.revokeObjectURL(url);
   });
@@ -1447,7 +1492,7 @@
     e.target.value = "";
   });
 
-const dropOverlay = document.getElementById("dropOverlay");
+  const dropOverlay = document.getElementById("dropOverlay");
   window.addEventListener("dragover", e => {
     if (document.body.classList.contains("auth-locked")) return;
     e.preventDefault();
@@ -1470,7 +1515,7 @@ const dropOverlay = document.getElementById("dropOverlay");
     });
   });
 
-  // Mutually exclusive GALV / PLASTISOL tick boxes
+  // Mutually exclusive GALV / PLASTISOL tick boxes (Powder Coated only valid for GALV)
   const finishGalvEl = document.getElementById("finishGalv");
   const finishPlastisolEl = document.getElementById("finishPlastisol");
   finishGalvEl.addEventListener("change", () => {
@@ -1479,14 +1524,16 @@ const dropOverlay = document.getElementById("dropOverlay");
     } else if (!finishPlastisolEl.checked) {
       finishGalvEl.checked = true;
     }
+    syncPowderCoatedAvailability();
     renderMatrix();
   });
   finishPlastisolEl.addEventListener("change", () => {
     if (finishPlastisolEl.checked) {
       finishGalvEl.checked = false;
     } else if (!finishGalvEl.checked) {
-      finishPlastisolEl.checked = true;
+      finishGalvEl.checked = true;
     }
+    syncPowderCoatedAvailability();
     renderMatrix();
   });
 
@@ -1589,30 +1636,9 @@ const dropOverlay = document.getElementById("dropOverlay");
   });
 
   // =========================================================================
-  // STARTUP: AUTO-FETCH EXCEL FROM REPO + APPLY ANY LOCAL PRICING OVERRIDES
+  // STARTUP: PASSWORD GATE + AUTO-FETCH EXCEL + APPLY LOCAL PRICING OVERRIDES
   // =========================================================================
-  async function initApp() {
-    const badge = document.getElementById("fileStatusBadge");
-    const statusText = document.getElementById("fileStatusText");
-
-    const loadedPath = await Evo.tryAutoLoadExcel();
-    const hasLocal = applyBrowserSavedPricingIfAny();
-
-    if (loadedPath) {
-      badge.classList.remove("missing");
-      statusText.textContent = hasLocal
-        ? `Loaded: ${loadedPath} (+ Browser Edits)`
-        : `Loaded: ${loadedPath}`;
-    } else {
-      badge.classList.add("missing");
-      statusText.textContent = "No Excel Workbook Loaded (Import .xlsx)";
-    }
-
-    renderInspectors();
-    renderMatrix();
-  }
-
-const ACCESS_PASSWORD = 'SWS321!"\u00A3'; // SWS321!"£
+  const ACCESS_PASSWORD = 'SWS321!"\u00A3'; // SWS321!"£
   const AUTH_SESSION_KEY = "evo95_bom_unlocked_v1";
 
   function initAuthGate() {
@@ -1651,6 +1677,28 @@ const ACCESS_PASSWORD = 'SWS321!"\u00A3'; // SWS321!"£
         }
       });
     }
+  }
+
+  async function initApp() {
+    const badge = document.getElementById("fileStatusBadge");
+    const statusText = document.getElementById("fileStatusText");
+
+    const loadedPath = await Evo.tryAutoLoadExcel();
+    const hasLocal = applyBrowserSavedPricingIfAny();
+
+    if (loadedPath) {
+      badge.classList.remove("missing");
+      statusText.textContent = hasLocal
+        ? `Loaded: ${loadedPath} (+ Browser Edits)`
+        : `Loaded: ${loadedPath}`;
+    } else {
+      badge.classList.add("missing");
+      statusText.textContent = "No Excel Workbook Loaded (Import .xlsx)";
+    }
+
+    syncPowderCoatedAvailability();
+    renderInspectors();
+    renderMatrix();
   }
 
   initAuthGate();

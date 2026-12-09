@@ -42,7 +42,7 @@
     }
     return true;
   }
-  
+
   function lookupChartValue(dataset, w, h) {
     if (!dataset || !dataset.widths || !dataset.widths.length || !dataset.heights || !dataset.heights.length || !dataset.rows.length) {
       return "";
@@ -214,7 +214,7 @@
     };
   }
 
-  function resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts) {
+  function resolveEndplates(effectiveH, motorObj, motorNameRaw, sbNameRaw, opts) {
     const ranges = Evo.state.appData.endplateRanges;
     if (!ranges || !ranges.length) return null;
 
@@ -222,13 +222,13 @@
     const minClear = Math.min.apply(null, sortedRanges.map(r => r.minClear));
     const maxClear = Math.max.apply(null, sortedRanges.map(r => r.maxClear));
 
-    if (h < minClear || h > maxClear) {
+    if (effectiveH < minClear || effectiveH > maxClear) {
       return { outOfRange: true, minClear, maxClear };
     }
 
     let chosenSize = null;
     for (const r of sortedRanges) {
-      if (h <= r.maxClear) {
+      if (effectiveH <= r.maxClear) {
         chosenSize = r.size;
         break;
       }
@@ -252,19 +252,20 @@
     return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
   }
 
-  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake) {
+  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated) {
     const wM = w / 1000;
-    const hM = h / 1000;
+    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
+    const guideHeightM = (h + hangDown) / 1000;
     const axleMode = opts.axleOnlyMode || "none";
     const isCurtainOnly = axleMode === "curtain_only";
     const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
     const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
 
     // Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
-    const assemblyRate = opts.powderCoated ? 1.9375 : 1.1875;
+    const assemblyRate = isPowderCoated ? 1.9375 : 1.1875;
     let windLockPairs = 0;
     let windLockTime = 0;
-    let assemblyLabel = opts.powderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
+    let assemblyLabel = isPowderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
     let assemblyFormula = `(${slatQty} * ${assemblyRate}) + 42`;
 
     if (w >= 4000) {
@@ -296,9 +297,9 @@
     if (sbSurcharge) axleFormula += " + 16 (SB)";
     if (axleSizeSurcharge) axleFormula += ' + 21 (5.5" Axle)';
 
-    // Guide Manufacturing: (Guide_Height_m * 7) + 37
-    const guideTime = (hM * 7) + 37;
-    const guideFormula = `(${hM.toFixed(2)}m * 7) + 37`;
+    // Guide Manufacturing: (Guide_Height_m * 7) + 37 (Guide Height = Opening H + 100mm)
+    const guideTime = (guideHeightM * 7) + 37;
+    const guideFormula = `(${guideHeightM.toFixed(2)}m * 7) + 37`;
 
     const allSteps = [
       { name: "Pre-picking",             formula: "18 min",                                   time: 18,                      include: true },
@@ -336,18 +337,20 @@
   Evo.getMainGridHeights = function () {
     const ranges = Evo.state.appData.endplateRanges;
     if (!ranges || !ranges.length) return [];
+    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
     const maxClear = Math.max.apply(null, ranges.map(r => r.maxClear));
+    const maxOpeningH = maxClear - hangDown;
     const heights = [];
-    for (let h = 2000; h <= maxClear; h += 100) {
+    for (let h = 2000; h <= maxOpeningH; h += 100) {
       heights.push(h);
     }
-    if (maxClear >= 2000 && heights[heights.length - 1] !== maxClear) {
-      heights.push(maxClear);
+    if (maxOpeningH >= 2000 && heights[heights.length - 1] !== maxOpeningH) {
+      heights.push(maxOpeningH);
     }
     return heights;
   };
 
-Evo.getCustomBounds = function (finish, motorType) {
+  Evo.getCustomBounds = function (finish, motorType) {
     const appData = Evo.state.appData;
     const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
     const motorDs = getMotorDataset(charts, motorType || "nrg");
@@ -355,17 +358,21 @@ Evo.getCustomBounds = function (finish, motorType) {
     const sbDs = charts && charts.sb;
     const ranges = appData.endplateRanges || [];
 
+    const maxAllowedW = C.MAX_WIDTH_MM || 7000;
+    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
+
     const epMinH = ranges.length
       ? Math.min.apply(null, ranges.map(r => r.minClear))
       : 1000;
     const epMaxH = ranges.length
       ? Math.max.apply(null, ranges.map(r => r.maxClear))
       : 4850;
+    const epMaxOpeningH = Math.max(1000, epMaxH - hangDown);
 
     if (!motorDs || !motorDs.widths.length || !motorDs.heights.length ||
         !axleDs || !axleDs.widths.length || !axleDs.heights.length ||
         !sbDs || !sbDs.widths.length || !sbDs.heights.length) {
-      return { minW: 1000, maxW: 7000, minH: epMinH, maxH: epMaxH };
+      return { minW: 1000, maxW: maxAllowedW, minH: epMinH, maxH: epMaxOpeningH };
     }
 
     let minW = Infinity, maxW = -Infinity;
@@ -378,6 +385,7 @@ Evo.getCustomBounds = function (finish, motorType) {
 
       for (let wi = 0; wi < motorDs.widths.length; wi++) {
         const w = motorDs.widths[wi];
+        if (w > maxAllowedW) continue;
         if (w < axleDs.widths[0] || w > axleDs.widths[axleDs.widths.length - 1]) continue;
         if (w < sbDs.widths[0] || w > sbDs.widths[sbDs.widths.length - 1]) continue;
 
@@ -395,14 +403,14 @@ Evo.getCustomBounds = function (finish, motorType) {
     }
 
     if (!isFinite(minW)) {
-      return { minW: 1000, maxW: 7000, minH: epMinH, maxH: epMaxH };
+      return { minW: 1000, maxW: maxAllowedW, minH: epMinH, maxH: epMaxOpeningH };
     }
 
     return {
       minW,
-      maxW,
-      minH: Math.max(minH, epMinH),
-      maxH: Math.min(maxH, epMaxH)
+      maxW: Math.min(maxAllowedW, maxW),
+      minH: Math.max(minH, epMinH - hangDown),
+      maxH: Math.min(maxH, epMaxOpeningH)
     };
   };
 
@@ -433,7 +441,13 @@ Evo.getCustomBounds = function (finish, motorType) {
   Evo.calculateBOM = function (w, h, opts) {
     const appData = Evo.state.appData;
     const finish = opts.finish === "plastisol" ? "plastisol" : "galv";
+    const isPowderCoated = !!(opts.powderCoated && finish === "galv");
     const motorType = opts.motorType === "somfy" ? "somfy" : "nrg";
+    const maxAllowedW = C.MAX_WIDTH_MM || 7000;
+    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
+    const guideBelling = C.GUIDE_BELLING_MM !== undefined ? C.GUIDE_BELLING_MM : 30;
+    const effectiveH = h + hangDown;
+
     const charts = appData.chartsByFinish ? appData.chartsByFinish[finish] : null;
     const motorDs = getMotorDataset(charts, motorType);
 
@@ -443,13 +457,16 @@ Evo.getCustomBounds = function (finish, motorType) {
     if (!appData.endplateRanges || !appData.endplateRanges.length) {
       return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
     }
+    if (w > maxAllowedW) {
+      return { valid: false, reason: "out_of_capacity", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "---" };
+    }
 
     const motorNameRaw = lookupChartValue(motorDs, w, h);
     const axleSizeRaw  = lookupChartValue(charts.axle, w, h);
     const sbNameRaw    = lookupChartValue(charts.sb, w, h);
     const torqueVal    = charts.torque && charts.torque.rows.length ? lookupChartValue(charts.torque, w, h) : null;
 
-if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isValidChartCell(sbNameRaw)) {
+    if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isValidChartCell(sbNameRaw)) {
       return {
         valid: false,
         reason: "out_of_capacity",
@@ -468,7 +485,7 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
     ) || null;
     const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
 
-    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
+    const endplateRes = resolveEndplates(effectiveH, motorObj, motorNameRaw, sbNameRaw, opts);
     if (!endplateRes) {
       return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
     }
@@ -476,8 +493,8 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
       return {
         valid: false,
         reason: "exceeds_endplate_height",
-        minClear: endplateRes.minClear,
-        maxClear: endplateRes.maxClear,
+        minClear: Math.max(1000, endplateRes.minClear - hangDown),
+        maxClear: endplateRes.maxClear - hangDown,
         finish, motorType, w, h,
         motorName: motorNameRaw,
         sbName: sbNameRaw,
@@ -524,9 +541,9 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
     const axleLenMm = Math.max(0, insideEndplatesMm - motorCutbackMm - sbCutbackMm);
 
     const axleObj = resolveAxle(axleSizeRaw, axleLenMm);
-    const overallHeightMm = h + endplateRes.size;
+    const overallHeightMm = effectiveH + endplateRes.size;
     const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
-    const slatQty = Math.ceil((h + endplateRes.size) / 95);
+    const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
     const spareEndlockQty = 2;
     const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
     const axleAttachmentQty = Math.max(1, Math.ceil(axleLenMm / 500));
@@ -801,9 +818,9 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
         const isRevealAngleSide = pg.includes("left")
           ? opts.revealLeft
           : (pg.includes("right") ? opts.revealRight : (opts.revealLeft || opts.revealRight));
-        lenMm = isRevealAngleSide ? h : (h + endplateRes.size);
+        lenMm = isRevealAngleSide ? effectiveH : (effectiveH + endplateRes.size);
         matCost = (lenMm / 1000) * r.cost;
-        ruleTag = isRevealAngleSide ? `H Reveal (${h})` : `H+EP (${h}+${endplateRes.size})`;
+        ruleTag = isRevealAngleSide ? `H+100 Reveal (${effectiveH})` : `H+100+EP (${effectiveH}+${endplateRes.size})`;
         ruleClass = "pill-h";
         const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, r.cost, opts.includeWaste);
         waste = wRes.wasteCost;
@@ -854,9 +871,9 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
         rowTypeClass = "wh-row";
         const baseLen = r.lenMm || 2150;
         const ratePerM = r.cost / (baseLen / 1000);
-        lenMm = h + 30;
+        lenMm = effectiveH + guideBelling;
         matCost = (lenMm / 1000) * ratePerM;
-        ruleTag = "H+30";
+        ruleTag = `H+100+${guideBelling}`;
         ruleClass = "pill-h";
         const wRes = calcHalfFullWaste(lenMm, C.CHANNEL_80_STOCK_M, ratePerM, opts.includeWaste);
         waste = wRes.wasteCost;
@@ -865,10 +882,10 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
         rowTypeClass = "wh-row";
         const baseLen = r.lenMm || 4200;
         const ratePerM = r.cost / (baseLen / 1000);
-        lenMm = 2 * h;
+        lenMm = 2 * effectiveH;
         matCost = (lenMm / 1000) * ratePerM;
         waste = 0;
-        ruleTag = "2×H (Brush)";
+        ruleTag = "2×(H+100) (Brush)";
         ruleClass = "pill-h";
         wasteRule = "No waste";
       } else if (rk === "CS958E0_SPARE") {
@@ -882,7 +899,7 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
         qty = slatQty;
         lenMm = 0;
         matCost = qty * r.cost;
-        ruleTag = `H (${slatQty} Slats)`;
+        ruleTag = `H+100 (${slatQty} Slats)`;
         ruleClass = "pill-h";
       } else if (rk === "WI227WS_SPARE") {
         const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
@@ -907,10 +924,10 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
         wasteRule = waste > 0 ? "BOM prop." : "No waste";
       } else if (r.wh === "H") {
         rowTypeClass = "wh-row";
-        lenMm = h;
-        matCost = r.cost * (h / 1000);
-        waste = opts.includeWaste ? (r.waste || 0) * (h / 2000) : 0;
-        ruleTag = "H (m)";
+        lenMm = effectiveH;
+        matCost = r.cost * (effectiveH / 1000);
+        waste = opts.includeWaste ? (r.waste || 0) * (effectiveH / 2000) : 0;
+        ruleTag = "H+100 (m)";
         ruleClass = "pill-h";
         wasteRule = waste > 0 ? "BOM prop." : "No waste";
       } else {
@@ -1078,7 +1095,7 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
     }
 
     if (!isPartialBuild) {
-      const guideSpanMm = Math.max(0, h - 500);
+      const guideSpanMm = Math.max(0, effectiveH - 500);
       const fixingsPerGuide = Math.max(2, Math.ceil(guideSpanMm / 500) + 1);
       const guideCentreMm = Math.round(guideSpanMm / Math.max(1, fixingsPerGuide - 1));
       const guideFixingEnabled = epExtra.guideFixingEnabled !== false;
@@ -1164,7 +1181,7 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
           });
           return;
         }
-        const lenMm = h + endplateRes.size;
+        const lenMm = effectiveH + endplateRes.size;
         const matCost = (lenMm / 1000) * revPricePerM;
         const wRes = calcHalfFullWaste(lenMm, C.REVEAL_ANGLE_STOCK_M, revPricePerM, opts.includeWaste);
         materialTotal += matCost;
@@ -1177,7 +1194,7 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
           matCost,
           waste: wRes.wasteCost,
           lineTotal: matCost + wRes.wasteCost,
-          ruleTag: `Reveal ${sideLabel} (H+EP)`,
+          ruleTag: `Reveal ${sideLabel} (H+100+EP)`,
           ruleClass: "pill-h",
           wasteRule: wRes.rule,
           omitted: false,
@@ -1186,6 +1203,73 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
       };
       if (opts.revealLeft) addRevealSide("Left");
       if (opts.revealRight) addRevealSide("Right");
+    }
+
+    // Powder Coating Costs (Galv only)
+    if (isPowderCoated) {
+      if (!isAxleOnly) {
+        const pcCurtainEn = epExtra.pcCurtainEnabled !== false;
+        const curtainAreaM2 = (slatQty * 95 * curtainWidthMm) / 1e6;
+        const pcCurtainRate = epExtra.pcCurtainPricePerM2 !== undefined ? epExtra.pcCurtainPricePerM2 : 6.92;
+        const pcCurtainCost = pcCurtainEn ? (curtainAreaM2 * pcCurtainRate) : 0;
+        materialTotal += pcCurtainCost;
+        lines.push({
+          code: epExtra.pcCurtainCode || "PC-CURTAIN",
+          desc: epExtra.pcCurtainDesc || "Powder Coating — Curtain (per m²)",
+          qty: pcCurtainEn ? Number(curtainAreaM2.toFixed(2)) : 0,
+          lenMm: 0,
+          matCost: pcCurtainCost,
+          waste: 0,
+          lineTotal: pcCurtainCost,
+          ruleTag: pcCurtainEn ? `${curtainAreaM2.toFixed(2)}m² × £${pcCurtainRate.toFixed(2)}` : "Disabled (N/A)",
+          ruleClass: pcCurtainEn ? "pill-w" : "pill-na",
+          wasteRule: pcCurtainEn ? "No waste" : "Disabled",
+          omitted: !pcCurtainEn,
+          rowTypeClass: "reveal-row"
+        });
+
+        const pcBotEn = epExtra.pcBottomLathEnabled !== false;
+        const pcBotRate = epExtra.pcBottomLathPricePerM !== undefined ? epExtra.pcBottomLathPricePerM : 1.73;
+        const pcBotCost = pcBotEn ? ((curtainWidthMm / 1000) * pcBotRate) : 0;
+        materialTotal += pcBotCost;
+        lines.push({
+          code: epExtra.pcBottomLathCode || "PC-BOTTOM",
+          desc: epExtra.pcBottomLathDesc || "Powder Coating — Bottom Lath (per m)",
+          qty: pcBotEn ? 1 : 0,
+          lenMm: pcBotEn ? curtainWidthMm : 0,
+          matCost: pcBotCost,
+          waste: 0,
+          lineTotal: pcBotCost,
+          ruleTag: pcBotEn ? `W+127 @ £${pcBotRate.toFixed(2)}/m` : "Disabled (N/A)",
+          ruleClass: pcBotEn ? "pill-w" : "pill-na",
+          wasteRule: pcBotEn ? "No waste" : "Disabled",
+          omitted: !pcBotEn,
+          rowTypeClass: "reveal-row"
+        });
+      }
+
+      if (!isPartialBuild) {
+        const pcGuideEn = epExtra.pcGuidesEnabled !== false;
+        const singleGuideMm = effectiveH + guideBelling;
+        const totalGuideMm = 2 * singleGuideMm;
+        const pcGuideRate = epExtra.pcGuidesPricePerM !== undefined ? epExtra.pcGuidesPricePerM : 1.73;
+        const pcGuideCost = pcGuideEn ? ((totalGuideMm / 1000) * pcGuideRate) : 0;
+        materialTotal += pcGuideCost;
+        lines.push({
+          code: epExtra.pcGuidesCode || "PC-GUIDES",
+          desc: epExtra.pcGuidesDesc || "Powder Coating — Guides (per m)",
+          qty: pcGuideEn ? 2 : 0,
+          lenMm: pcGuideEn ? totalGuideMm : 0,
+          matCost: pcGuideCost,
+          waste: 0,
+          lineTotal: pcGuideCost,
+          ruleTag: pcGuideEn ? `2×(H+130) @ £${pcGuideRate.toFixed(2)}/m` : "Disabled (N/A)",
+          ruleClass: pcGuideEn ? "pill-h" : "pill-na",
+          wasteRule: pcGuideEn ? "No waste" : "Disabled",
+          omitted: !pcGuideEn,
+          rowTypeClass: "reveal-row"
+        });
+      }
     }
 
     const occCounts = {};
@@ -1202,7 +1286,7 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
     const retailPrice = netCost / (1 - dFrac);
 
     const hasSafetyBrake = includeSafetyBrake && !!(sbRes && sbRes.sb && sbRes.sbEnabled);
-    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake);
+    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated);
 
     const displayPrice = Evo.state.activePriceView === "net"
       ? netCost
@@ -1213,9 +1297,10 @@ if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isVali
     return {
       valid: true,
       finish,
-      powderCoated: !!opts.powderCoated,
+      powderCoated: isPowderCoated,
       motorType,
       w, h,
+      effectiveH,
       axleMode,
       isAxleOnly,
       isCurtainOnly,
