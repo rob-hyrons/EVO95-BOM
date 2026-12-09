@@ -8,6 +8,24 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
+  <body class="auth-locked">
+<div id="authGate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <form id="authForm" class="auth-card" autocomplete="off">
+    <div class="auth-brand">
+      <div class="brand-icon">RS</div>
+      <div>
+        <h2 id="authTitle">Securodoor Evo 95 BOM</h2>
+        <p>Enter password to access pricing &amp; matrix</p>
+      </div>
+    </div>
+    <div class="auth-input-wrap">
+      <input type="password" id="authPassword" placeholder="Enter password" autofocus required />
+      <button type="button" id="authToggleVisBtn" class="btn auth-vis-btn" title="Show/Hide password">Show</button>
+    </div>
+    <div id="authError" class="auth-error" aria-live="polite"></div>
+    <button type="submit" class="btn btn-primary auth-submit-btn">Unlock</button>
+  </form>
+</div>
 <div class="app">
   <header>
     <div class="brand">
