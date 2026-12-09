@@ -32,6 +32,17 @@
     return (charts.motor && charts.motor.rows.length) ? charts.motor : null;
   }
 
+  function isValidChartCell(val) {
+    const s = norm(val);
+    if (!s || s === "-" || s === "--" || s === "---" || s === "n/a" || s === "na" || s === "none" || s === "x") {
+      return false;
+    }
+    if (/too heavy|exceed|unavailable|not available|over\s*weight|out of range|consult/i.test(s)) {
+      return false;
+    }
+    return true;
+  }
+  
   function lookupChartValue(dataset, w, h) {
     if (!dataset || !dataset.widths || !dataset.widths.length || !dataset.heights || !dataset.heights.length || !dataset.rows.length) {
       return "";
@@ -336,22 +347,14 @@
     return heights;
   };
 
-  Evo.getCustomBounds = function (finish, motorType) {
+Evo.getCustomBounds = function (finish, motorType) {
     const appData = Evo.state.appData;
     const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
     const motorDs = getMotorDataset(charts, motorType || "nrg");
+    const axleDs = charts && charts.axle;
+    const sbDs = charts && charts.sb;
     const ranges = appData.endplateRanges || [];
 
-    const minW = (motorDs && motorDs.widths.length)
-      ? motorDs.widths[0]
-      : 1000;
-    const maxW = (motorDs && motorDs.widths.length)
-      ? motorDs.widths[motorDs.widths.length - 1]
-      : 8100;
-
-    const chartMinH = (motorDs && motorDs.heights.length)
-      ? motorDs.heights[0]
-      : 1000;
     const epMinH = ranges.length
       ? Math.min.apply(null, ranges.map(r => r.minClear))
       : 1000;
@@ -359,11 +362,47 @@
       ? Math.max.apply(null, ranges.map(r => r.maxClear))
       : 4850;
 
+    if (!motorDs || !motorDs.widths.length || !motorDs.heights.length ||
+        !axleDs || !axleDs.widths.length || !axleDs.heights.length ||
+        !sbDs || !sbDs.widths.length || !sbDs.heights.length) {
+      return { minW: 1000, maxW: 7000, minH: epMinH, maxH: epMaxH };
+    }
+
+    let minW = Infinity, maxW = -Infinity;
+    let minH = Infinity, maxH = -Infinity;
+
+    for (let hi = 0; hi < motorDs.heights.length; hi++) {
+      const h = motorDs.heights[hi];
+      if (h < axleDs.heights[0] || h > axleDs.heights[axleDs.heights.length - 1]) continue;
+      if (h < sbDs.heights[0] || h > sbDs.heights[sbDs.heights.length - 1]) continue;
+
+      for (let wi = 0; wi < motorDs.widths.length; wi++) {
+        const w = motorDs.widths[wi];
+        if (w < axleDs.widths[0] || w > axleDs.widths[axleDs.widths.length - 1]) continue;
+        if (w < sbDs.widths[0] || w > sbDs.widths[sbDs.widths.length - 1]) continue;
+
+        const mVal = motorDs.rows[hi] && motorDs.rows[hi][wi];
+        const aVal = lookupChartValue(axleDs, w, h);
+        const sVal = lookupChartValue(sbDs, w, h);
+
+        if (isValidChartCell(mVal) && isValidChartCell(aVal) && isValidChartCell(sVal)) {
+          if (w < minW) minW = w;
+          if (w > maxW) maxW = w;
+          if (h < minH) minH = h;
+          if (h > maxH) maxH = h;
+        }
+      }
+    }
+
+    if (!isFinite(minW)) {
+      return { minW: 1000, maxW: 7000, minH: epMinH, maxH: epMaxH };
+    }
+
     return {
       minW,
       maxW,
-      minH: Math.max(chartMinH, epMinH),
-      maxH: epMaxH
+      minH: Math.max(minH, epMinH),
+      maxH: Math.min(maxH, epMaxH)
     };
   };
 
@@ -410,8 +449,15 @@
     const sbNameRaw    = lookupChartValue(charts.sb, w, h);
     const torqueVal    = charts.torque && charts.torque.rows.length ? lookupChartValue(charts.torque, w, h) : null;
 
-    if (!motorNameRaw || motorNameRaw === "---" || !sbNameRaw || sbNameRaw === "-" || !axleSizeRaw) {
-      return { valid: false, reason: "out_of_capacity", finish, motorType, w, h, motorName: motorNameRaw || "---", sbName: sbNameRaw || "-", axleSize: axleSizeRaw || "" };
+if (!isValidChartCell(motorNameRaw) || !isValidChartCell(axleSizeRaw) || !isValidChartCell(sbNameRaw)) {
+      return {
+        valid: false,
+        reason: "out_of_capacity",
+        finish, motorType, w, h,
+        motorName: motorNameRaw || "---",
+        sbName: sbNameRaw || "-",
+        axleSize: axleSizeRaw || "---"
+      };
     }
 
     const motorObj = resolveMotor(motorNameRaw);
