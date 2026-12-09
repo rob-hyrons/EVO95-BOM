@@ -1350,18 +1350,32 @@
 
   const customToggle = document.getElementById("customSizeToggle");
   const customBox = document.getElementById("customSizeBox");
+
   const runCustomBOM = () => {
     const opts = getOptions();
+    if (!Evo.hasChartDataForFinish(opts.finish, opts.motorType)) {
+      alert("Please import your Excel workbook (.xlsx) with the chart and endplate lookup tabs first.");
+      return;
+    }
+
     const bounds = Evo.getCustomBounds(opts.finish, opts.motorType);
-    let cw = Math.round(parseFloat(document.getElementById("customW").value) || 2000);
-    let ch = Math.round(parseFloat(document.getElementById("customH").value) || 2000);
+    const rawW = parseFloat(document.getElementById("customW").value);
+    const rawH = parseFloat(document.getElementById("customH").value);
+
+    if (isNaN(rawW) || isNaN(rawH)) {
+      alert("Please enter valid numeric Width and Height values in mm.");
+      return;
+    }
+
+    const cw = Math.round(rawW);
+    const ch = Math.round(rawH);
 
     if (cw < bounds.minW || cw > bounds.maxW) {
-      alert(`Custom width ${cw} mm is outside the loaded chart range (${bounds.minW} mm – ${bounds.maxW} mm).`);
+      alert(`Custom width ${cw} mm is outside the available chart range (${bounds.minW} mm – ${bounds.maxW} mm).`);
       return;
     }
     if (ch < bounds.minH || ch > bounds.maxH) {
-      alert(`Custom height ${ch} mm is outside the Endplate / Chart lookup range (${bounds.minH} mm – ${bounds.maxH} mm).`);
+      alert(`Custom height ${ch} mm is outside the available Endplate / Chart range (${bounds.minH} mm – ${bounds.maxH} mm).`);
       return;
     }
 
@@ -1374,7 +1388,10 @@
       } else if (res.reason === "exceeds_endplate_height") {
         alert(`Custom height ${ch} mm is outside the Endplate lookup range (${res.minClear} mm – ${res.maxClear} mm).`);
       } else {
-        alert(`Custom size ${cw} mm × ${ch} mm exceeds the Motor (${res.motorName}) or Safety Brake (${res.sbName}) chart capacity.`);
+        alert(
+          `Custom size ${cw} mm × ${ch} mm is unavailable (exceeds Motor / Axle / Safety Brake chart capacity or weight limit).\n` +
+          `Motor: ${res.motorName} | Axle: ${res.axleSize} | Safety Brake: ${res.sbName}`
+        );
       }
       return;
     }
