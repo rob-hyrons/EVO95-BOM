@@ -1430,10 +1430,15 @@
     e.target.value = "";
   });
 
-  const dropOverlay = document.getElementById("dropOverlay");
-  window.addEventListener("dragover", e => { e.preventDefault(); dropOverlay.classList.add("active"); });
+const dropOverlay = document.getElementById("dropOverlay");
+  window.addEventListener("dragover", e => {
+    if (document.body.classList.contains("auth-locked")) return;
+    e.preventDefault();
+    dropOverlay.classList.add("active");
+  });
   window.addEventListener("dragleave", e => { if (e.target === dropOverlay) dropOverlay.classList.remove("active"); });
   window.addEventListener("drop", e => {
+    if (document.body.classList.contains("auth-locked")) return;
     e.preventDefault();
     dropOverlay.classList.remove("active");
     if (e.dataTransfer.files && e.dataTransfer.files[0]) handleImportedFile(e.dataTransfer.files[0]);
@@ -1590,5 +1595,47 @@
     renderMatrix();
   }
 
+const ACCESS_PASSWORD = 'SWS321!"\u00A3'; // SWS321!"£
+  const AUTH_SESSION_KEY = "evo95_bom_unlocked_v1";
+
+  function initAuthGate() {
+    const authForm = document.getElementById("authForm");
+    const authInput = document.getElementById("authPassword");
+    const authErr = document.getElementById("authError");
+    const toggleBtn = document.getElementById("authToggleVisBtn");
+
+    if (sessionStorage.getItem(AUTH_SESSION_KEY) === "1") {
+      document.body.classList.remove("auth-locked");
+      return;
+    }
+
+    if (toggleBtn && authInput) {
+      toggleBtn.addEventListener("click", () => {
+        const isPass = authInput.type === "password";
+        authInput.type = isPass ? "text" : "password";
+        toggleBtn.textContent = isPass ? "Hide" : "Show";
+        authInput.focus();
+      });
+    }
+
+    if (authForm && authInput) {
+      authForm.addEventListener("submit", e => {
+        e.preventDefault();
+        if (authInput.value === ACCESS_PASSWORD) {
+          sessionStorage.setItem(AUTH_SESSION_KEY, "1");
+          document.body.classList.remove("auth-locked");
+          if (authErr) authErr.textContent = "";
+          authInput.value = "";
+          applyTableScale();
+        } else {
+          if (authErr) authErr.textContent = "Incorrect password. Please try again.";
+          authInput.select();
+          authInput.focus();
+        }
+      });
+    }
+  }
+
+  initAuthGate();
   initApp();
 })(window);
