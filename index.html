@@ -7,8 +7,7 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
-<body>
-  <body class="auth-locked">
+<body class="auth-locked">
 <div id="authGate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="authTitle">
   <form id="authForm" class="auth-card" autocomplete="off">
     <div class="auth-brand">
@@ -26,6 +25,7 @@
     <button type="submit" class="btn btn-primary auth-submit-btn">Unlock</button>
   </form>
 </div>
+
 <div class="app">
   <header>
     <div class="brand">
@@ -89,7 +89,7 @@
         <input type="checkbox" id="finishPlastisol" />
         PLASTISOL
       </label>
-      <label class="checkbox-label" title="Powder Coated Curtain: Uses (Slats × 1.9375) + 42 min for Curtain Assembly manufacturing time">
+      <label class="checkbox-label" title="Powder Coated (GALV only): Adds curtain, bottom lath &amp; guide powder coating costs and uses 1.9375 min/slat">
         <input type="checkbox" id="powderCoated" />
         Powder Coated
       </label>
@@ -143,9 +143,9 @@
     </label>
     <div class="custom-size-box hidden" id="customSizeBox">
       <label for="customW" style="font-size:11px;font-weight:600;">W:</label>
-      <input type="number" id="customW" value="2500" min="1000" max="8100" step="10" style="width:68px;" />
+      <input type="number" id="customW" value="2500" min="1000" max="7000" step="10" style="width:68px;" />
       <label for="customH" style="font-size:11px;font-weight:600;">H:</label>
-      <input type="number" id="customH" value="2500" min="1000" max="4850" step="10" style="width:68px;" />
+      <input type="number" id="customH" value="2500" min="1000" max="4750" step="10" style="width:68px;" />
       <button type="button" class="btn btn-primary" id="calcCustomBtn" style="padding:3px 9px;">View BOM</button>
     </div>
 
@@ -180,7 +180,7 @@
           </div>
         </div>
 
-        <div class="card"><h3>Endplate Height Lookup (<code>95mm Endplate lookup</code>) <span class="sub">Loaded dynamically from Column A &amp; Column C of Excel</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
+        <div class="card"><h3>Endplate Height Lookup (<code>95mm Endplate lookup</code>) <span class="sub">Loaded dynamically from Column A &amp; Column C of Excel (checked against H + 100mm hang down)</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
         <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (&pound;)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
         <div class="card"><h3>Motor Lookup Table (<code>Motors</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="motorInspectTable"></table></div>
         <div class="card"><h3>Safety Brake &amp; Shaft Lookup (<code>SafetyB</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="sbInspectTable"></table></div>
@@ -192,7 +192,7 @@
     <div class="view-panel" id="formulasPanel">
       <div class="inspector">
         <div class="card">
-          <h3>95mm Industrial Manufacturing Time &amp; Cost Formulas <span class="sub">Slats = &lceil;(H + Endplate) / 95&rceil; &bull; Cost = (Time_min / 60) &times; Hourly Rate</span></h3>
+          <h3>95mm Industrial Manufacturing Time &amp; Cost Formulas <span class="sub">Slats = &lceil;(H + 100 + Endplate) / 95&rceil; &bull; Cost = (Time_min / 60) &times; Hourly Rate</span></h3>
           <table class="data-table">
             <thead>
               <tr>
@@ -226,7 +226,7 @@
                 </td>
               </tr>
               <tr><td>Packing Card</td><td><span class="formula-box">10 min</span></td></tr>
-              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Guide_Height_m * 7) + 37</span></td></tr>
+              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Guide_Height_m * 7) + 37</span> <span style="color:var(--text-muted);font-size:11px;">(Guide Height = Opening H + 100mm hang down)</span></td></tr>
               <tr><td>Packing Accessories</td><td><span class="formula-box">38 min</span></td></tr>
               <tr><td>Dispatch &amp; Load</td><td><span class="formula-box">26 min</span></td></tr>
             </tbody>
@@ -248,6 +248,7 @@
         <span id="drawerFooterNote" style="font-size:11px;color:var(--text-muted)"></span>
         <div class="drawer-footer-btns">
           <button class="btn btn-teal" id="openPlanViewBtn">&#128208; Plan View Drawing</button>
+          <button class="btn btn-teal" id="openSectionViewBtn">&#128207; Section View Drawing</button>
           <button class="btn btn-primary" id="exportSingleBomBtn">&#8681; Export This BOM (CSV)</button>
         </div>
       </div>
@@ -255,7 +256,7 @@
   </div>
 </div>
 
-<!-- Plan View Modal -->
+<!-- Plan / Section View Modal -->
 <div class="modal-backdrop" id="planModal">
   <div class="modal-card">
     <div class="modal-header">
@@ -264,7 +265,7 @@
     </div>
     <div class="modal-body" id="planModalBody"></div>
     <div class="modal-footer">
-      <span style="font-size:11.5px;color:var(--text-muted)">Plan view (looking down) &bull; Detailed Guide, Angle, Endplate, Barrel Cut &amp; Reveal Fixing Assembly &bull; All dimensions in mm</span>
+      <span id="planModalFooterNote" style="font-size:11.5px;color:var(--text-muted)">Plan view (looking down) &bull; Detailed Guide, Angle, Endplate, Barrel Cut &amp; Reveal Fixing Assembly &bull; All dimensions in mm</span>
       <button class="btn btn-primary" id="downloadSvgBtn">&#8681; Download SVG</button>
     </div>
   </div>
