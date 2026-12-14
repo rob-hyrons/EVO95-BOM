@@ -825,6 +825,7 @@
     addExtraFixed("WI091WS", "m6NylockNut", "£ each");
     addExtraFixed("WI121WS", "m6Washer", "£ each");
     addExtraFixed("WI166WS", "m6CskScrew", "£ each");
+    addExtraFixed("MT129M1", "somfyMotorPlate", "£ each");
 
     addPerEach("CS958E0", ["CS958E0", "CS958E0_SPARE"], false);
     addPerEach("WI227WS", ["WI227WS", "WI227WS_SPARE"], true);
