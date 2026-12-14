@@ -529,8 +529,9 @@
     const axleObj = resolveAxle(axleSizeRaw, axleLenMm);
     const overallHeightMm = effectiveH + endplateRes.size;
     const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
-    const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
-    const spareEndlockQty = 2;
+	const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
+    const endlockQty = slatQty * 2;
+    const spareEndlockQty = Math.ceil(slatQty / 5) * 2;
     const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
     const axleAttachmentQty = Math.max(1, Math.ceil(axleLenMm / 500));
 
@@ -875,31 +876,35 @@
         ruleClass = "pill-h";
         wasteRule = "No waste";
       } else if (rk === "CS958E0_SPARE") {
+        rowTypeClass = "wh-row";
         qty = spareEndlockQty;
         lenMm = 0;
         matCost = qty * r.cost;
-        ruleTag = "Spare Endlocks (2)";
-        ruleClass = "pill-f";
+        ruleTag = `2×⌈${slatQty}/5⌉ (${qty})`;
+        ruleClass = "pill-h";
       } else if (rk === "CS958E0") {
         rowTypeClass = "wh-row";
-        qty = slatQty;
+        qty = endlockQty;
         lenMm = 0;
         matCost = qty * r.cost;
-        ruleTag = `H+100 (${slatQty} Slats)`;
+        ruleTag = `2×Slats (${slatQty} Slats)`;
         ruleClass = "pill-h";
       } else if (rk === "WI227WS_SPARE") {
         const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
+        rowTypeClass = "wh-row";
         qty = spareEndlockQty * 2;
         matCost = qty * rivetUnit;
-        ruleTag = "2×Spare Endlocks";
-        ruleClass = "pill-f";
+        ruleTag = `2×Spare Endlocks (${spareEndlockQty}×2)`;
+        ruleClass = "pill-h";
       } else if (rk === "WI227WS") {
         const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
         rowTypeClass = "wh-row";
-        qty = slatQty * 2;
+        qty = endlockQty * 2;
         matCost = qty * rivetUnit;
-        ruleTag = `2×Endlocks (${qty})`;
+        ruleTag = `2×Endlocks (${endlockQty}×2)`;
         ruleClass = "pill-h";
+      }
+	  
       } else if (r.wh === "W") {
         rowTypeClass = "wh-row";
         lenMm = w;
