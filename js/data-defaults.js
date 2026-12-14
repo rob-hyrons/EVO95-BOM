@@ -118,6 +118,11 @@
       halfBrakeCablePrice: 7.76,
       halfBrakeCableEnabled: true,
 
+      somfyMotorPlateCode: "MT129M1",
+      somfyMotorPlateDesc: "CSI Somfy motor plate",
+      somfyMotorPlatePrice: 1.76,
+      somfyMotorPlateEnabled: true,
+
       m6NylockNutCode: "WI091WS",
       m6NylockNutDesc: "M6 nylock nut",
       m6NylockNutPrice: 0.01,
