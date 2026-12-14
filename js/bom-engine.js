@@ -903,8 +903,7 @@
         matCost = qty * rivetUnit;
         ruleTag = `2×Endlocks (${endlockQty}×2)`;
         ruleClass = "pill-h";
-      }
-	  
+      	  
       } else if (r.wh === "W") {
         rowTypeClass = "wh-row";
         lenMm = w;
