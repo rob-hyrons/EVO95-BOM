@@ -214,7 +214,7 @@
     };
   }
 
-  function resolveEndplates(clearOpeningH, motorObj, motorNameRaw, sbNameRaw, opts) {
+  function resolveEndplates(effectiveH, motorObj, motorNameRaw, sbNameRaw, opts) {
     const ranges = Evo.state.appData.endplateRanges;
     if (!ranges || !ranges.length) return null;
 
@@ -222,13 +222,13 @@
     const minClear = Math.min.apply(null, sortedRanges.map(r => r.minClear));
     const maxClear = Math.max.apply(null, sortedRanges.map(r => r.maxClear));
 
-    if (clearOpeningH < minClear || clearOpeningH > maxClear) {
+    if (effectiveH < minClear || effectiveH > maxClear) {
       return { outOfRange: true, minClear, maxClear };
     }
 
     let chosenSize = null;
     for (const r of sortedRanges) {
-      if (clearOpeningH <= r.maxClear) {
+      if (effectiveH <= r.maxClear) {
         chosenSize = r.size;
         break;
       }
@@ -261,7 +261,7 @@
     const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
     const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
 
-    // Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
+// Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
     const assemblyRate = isPowderCoated ? 1.9375 : 1.1875;
     const assemblyLabel = isPowderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
     const assemblyFormula = `(${slatQty} * ${assemblyRate}) + 42`;
@@ -323,8 +323,9 @@
   Evo.getMainGridHeights = function () {
     const ranges = Evo.state.appData.endplateRanges;
     if (!ranges || !ranges.length) return [];
+    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
     const maxClear = Math.max.apply(null, ranges.map(r => r.maxClear));
-    const maxOpeningH = maxClear;
+    const maxOpeningH = maxClear - hangDown;
     const heights = [];
     for (let h = 2000; h <= maxOpeningH; h += 100) {
       heights.push(h);
@@ -344,14 +345,15 @@
     const ranges = appData.endplateRanges || [];
 
     const maxAllowedW = C.MAX_WIDTH_MM || 7000;
+    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
 
     const epMinH = ranges.length
       ? Math.min.apply(null, ranges.map(r => r.minClear))
       : 1000;
     const epMaxH = ranges.length
       ? Math.max.apply(null, ranges.map(r => r.maxClear))
-      : 5000;
-    const epMaxOpeningH = Math.max(1000, epMaxH);
+      : 4850;
+    const epMaxOpeningH = Math.max(1000, epMaxH - hangDown);
 
     if (!motorDs || !motorDs.widths.length || !motorDs.heights.length ||
         !axleDs || !axleDs.widths.length || !axleDs.heights.length ||
@@ -393,7 +395,7 @@
     return {
       minW,
       maxW: Math.min(maxAllowedW, maxW),
-      minH: Math.max(minH, epMinH),
+      minH: Math.max(minH, epMinH - hangDown),
       maxH: Math.min(maxH, epMaxOpeningH)
     };
   };
@@ -469,7 +471,7 @@
     ) || null;
     const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
 
-    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
+    const endplateRes = resolveEndplates(effectiveH, motorObj, motorNameRaw, sbNameRaw, opts);
     if (!endplateRes) {
       return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
     }
@@ -477,8 +479,8 @@
       return {
         valid: false,
         reason: "exceeds_endplate_height",
-        minClear: Math.max(1000, endplateRes.minClear),
-        maxClear: endplateRes.maxClear,
+        minClear: Math.max(1000, endplateRes.minClear - hangDown),
+        maxClear: endplateRes.maxClear - hangDown,
         finish, motorType, w, h,
         motorName: motorNameRaw,
         sbName: sbNameRaw,
@@ -527,7 +529,7 @@
     const axleObj = resolveAxle(axleSizeRaw, axleLenMm);
     const overallHeightMm = effectiveH + endplateRes.size;
     const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
-    const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
+	const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
     const endlockQty = slatQty * 2;
     const spareEndlockQty = Math.ceil(slatQty / 5) * 2;
     const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
@@ -901,6 +903,7 @@
         matCost = qty * rivetUnit;
         ruleTag = `2×Endlocks (${endlockQty}×2)`;
         ruleClass = "pill-h";
+      	  
       } else if (r.wh === "W") {
         rowTypeClass = "wh-row";
         lenMm = w;
