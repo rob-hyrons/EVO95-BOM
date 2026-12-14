@@ -528,7 +528,7 @@
     const overallHeightMm = effectiveH + endplateRes.size;
     const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
     const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
-    const endlockQty = slatQty * 2;
+    const endlockQty = slatQty ;
     const spareEndlockQty = Math.ceil(slatQty / 5) * 2;
     const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
     const axleAttachmentQty = Math.max(1, Math.ceil(axleLenMm / 500));
