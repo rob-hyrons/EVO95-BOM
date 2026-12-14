@@ -1066,6 +1066,19 @@
         addFixedFixingLine(epExtra.m6NylockNutEnabled !== false, epExtra.m6NylockNutCode, epExtra.m6NylockNutDesc, 4, epExtra.m6NylockNutPrice, "≤150Nm Motor (4)");
         addFixedFixingLine(epExtra.m6CskScrewEnabled !== false, epExtra.m6CskScrewCode, epExtra.m6CskScrewDesc, 4, epExtra.m6CskScrewPrice, "≤150Nm Motor (4)");
       }
+            const isSomfyMotor = motorType === "somfy" ||
+        (motorObj && norm(motorObj.manufacturer).includes("somfy")) ||
+        norm(motorNameRaw).includes("somfy");
+      if (isSomfyMotor) {
+        addFixedFixingLine(
+          epExtra.somfyMotorPlateEnabled !== false,
+          epExtra.somfyMotorPlateCode || "MT129M1",
+          epExtra.somfyMotorPlateDesc || "CSI Somfy motor plate",
+          1,
+          epExtra.somfyMotorPlatePrice !== undefined ? epExtra.somfyMotorPlatePrice : 1.76,
+          "Somfy Motor (1)"
+        );
+      }
 
       if (includeSafetyBrake && sbRes && sbRes.sb && sbRes.sbEnabled) {
         if (endplateRes.isHalfBrake) {
