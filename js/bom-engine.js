@@ -527,7 +527,7 @@
     const axleObj = resolveAxle(axleSizeRaw, axleLenMm);
     const overallHeightMm = effectiveH + endplateRes.size;
     const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
-    const slatQty = Math.ceil((effectiveH + endplateRes.size) / 95);
+    const slatQty = Math.ceil((effectiveH + endplateRes.size) / 94);
     const endlockQty = slatQty ;
     const spareEndlockQty = Math.ceil(slatQty / 5) * 2;
     const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
