@@ -826,6 +826,10 @@
     addExtraFixed("WI121WS", "m6Washer", "£ each");
     addExtraFixed("WI166WS", "m6CskScrew", "£ each");
     addExtraFixed("MT129M1", "somfyMotorPlate", "£ each");
+    addExtraFixed("MT102M1", "somfyCrownAdapter", "£ each");
+    addExtraFixed("MT107M1", "somfyDriveWheel", "£ each");
+    addExtraFixed("MT111M1", "somfyCrownWheel", "£ each");
+    addExtraFixed("MT124M1", "somfyEndCap", "£ each");
 
     addPerEach("CS958E0", ["CS958E0", "CS958E0_SPARE"], false);
     addPerEach("WI227WS", ["WI227WS", "WI227WS_SPARE"], true);
