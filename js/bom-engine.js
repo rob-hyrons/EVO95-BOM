@@ -1066,7 +1066,7 @@
         addFixedFixingLine(epExtra.m6NylockNutEnabled !== false, epExtra.m6NylockNutCode, epExtra.m6NylockNutDesc, 4, epExtra.m6NylockNutPrice, "≤150Nm Motor (4)");
         addFixedFixingLine(epExtra.m6CskScrewEnabled !== false, epExtra.m6CskScrewCode, epExtra.m6CskScrewDesc, 4, epExtra.m6CskScrewPrice, "≤150Nm Motor (4)");
       }
-            const isSomfyMotor = motorType === "somfy" ||
+const isSomfyMotor = motorType === "somfy" ||
         (motorObj && norm(motorObj.manufacturer).includes("somfy")) ||
         norm(motorNameRaw).includes("somfy");
       if (isSomfyMotor) {
@@ -1076,6 +1076,38 @@
           epExtra.somfyMotorPlateDesc || "CSI Somfy motor plate",
           1,
           epExtra.somfyMotorPlatePrice !== undefined ? epExtra.somfyMotorPlatePrice : 1.76,
+          "Somfy Motor (1)"
+        );
+        addFixedFixingLine(
+          epExtra.somfyCrownAdapterEnabled !== false,
+          epExtra.somfyCrownAdapterCode || "MT102M1",
+          epExtra.somfyCrownAdapterDesc || "crown wheel adapter LT60 to LT50",
+          1,
+          epExtra.somfyCrownAdapterPrice !== undefined ? epExtra.somfyCrownAdapterPrice : 0.15,
+          "Somfy Motor (1)"
+        );
+        addFixedFixingLine(
+          epExtra.somfyDriveWheelEnabled !== false,
+          epExtra.somfyDriveWheelCode || "MT107M1",
+          epExtra.somfyDriveWheelDesc || '4"16 gauge SWG drive wheel',
+          1,
+          epExtra.somfyDriveWheelPrice !== undefined ? epExtra.somfyDriveWheelPrice : 6.30,
+          "Somfy Motor (1)"
+        );
+        addFixedFixingLine(
+          epExtra.somfyCrownWheelEnabled !== false,
+          epExtra.somfyCrownWheelCode || "MT111M1",
+          epExtra.somfyCrownWheelDesc || '4" 16 SWG crown wheel',
+          1,
+          epExtra.somfyCrownWheelPrice !== undefined ? epExtra.somfyCrownWheelPrice : 0.86,
+          "Somfy Motor (1)"
+        );
+        addFixedFixingLine(
+          epExtra.somfyEndCapEnabled !== false,
+          epExtra.somfyEndCapCode || "MT124M1",
+          epExtra.somfyEndCapDesc || "end cap for motor LT50",
+          1,
+          epExtra.somfyEndCapPrice !== undefined ? epExtra.somfyEndCapPrice : 0.39,
           "Somfy Motor (1)"
         );
       }
