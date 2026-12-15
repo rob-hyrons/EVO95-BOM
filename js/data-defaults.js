@@ -123,6 +123,26 @@
       somfyMotorPlatePrice: 1.76,
       somfyMotorPlateEnabled: true,
 
+      somfyCrownAdapterCode: "MT102M1",
+      somfyCrownAdapterDesc: "crown wheel adapter LT60 to LT50",
+      somfyCrownAdapterPrice: 0.15,
+      somfyCrownAdapterEnabled: true,
+
+      somfyDriveWheelCode: "MT107M1",
+      somfyDriveWheelDesc: '4"16 gauge SWG drive wheel',
+      somfyDriveWheelPrice: 6.30,
+      somfyDriveWheelEnabled: true,
+
+      somfyCrownWheelCode: "MT111M1",
+      somfyCrownWheelDesc: '4" 16 SWG crown wheel',
+      somfyCrownWheelPrice: 0.86,
+      somfyCrownWheelEnabled: true,
+
+      somfyEndCapCode: "MT124M1",
+      somfyEndCapDesc: "end cap for motor LT50",
+      somfyEndCapPrice: 0.39,
+      somfyEndCapEnabled: true,
+
       m6NylockNutCode: "WI091WS",
       m6NylockNutDesc: "M6 nylock nut",
       m6NylockNutPrice: 0.01,
