@@ -117,6 +117,24 @@
       </select>
     </div>
 
+    <div class="control-group" title="Add Evo 2-Sided or 3-Sided Hood (with optional Fascia) calculated from Overall Endplate Width">
+      <label for="hoodOption">Hood:</label>
+      <select id="hoodOption">
+        <option value="none" selected>Off</option>
+        <option value="2sided_evo">2-Sided Evo</option>
+        <option value="3sided_evo">3-Sided Evo</option>
+        <option value="2sided_evo_fascia">2-Sided Evo + Fascia</option>
+        <option value="3sided_evo_fascia">3-Sided Evo + Fascia</option>
+      </select>
+    </div>
+
+    <label class="checkbox-label" title="Filter BOM grid and breakdown to show only Hood &amp; Fascia sheet costs">
+      <input type="checkbox" id="hoodOnlyFilter" />
+      Hood &amp; Fascia Only
+    </label>
+
+    <div class="divider"></div>
+
     <div class="divider"></div>
 
     <label class="checkbox-label" title="Left-Hand Reveal: Left Endplate becomes Flat (no U-channel), 55mm offset, adds 50x50x5 CS604S1 angle">
@@ -289,6 +307,7 @@
 <script src="js/utils.js?v=7"></script>
 <script src="js/data-defaults.js?v=7"></script>
 <script src="js/bom-engine.js?v=7"></script>
+  <script src="js/hood-engine.js?v=8"></script>
 <script src="js/excel-io.js?v=7"></script>
 <script src="js/plan-view.js?v=7"></script>
 <script src="js/ui.js?v=7"></script>
