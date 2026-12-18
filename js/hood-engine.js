@@ -2,6 +2,8 @@
   "use strict";
 
   const Evo = global.EvoBOM;
+  const escapeHtml = Evo.escapeHtml;
+  const fmtGBP = Evo.fmtGBP;
   const TAN_22_5 = Math.tan(Math.PI / 8);
 
   const HOOD_CONSTANTS = {
@@ -391,7 +393,8 @@
 
     const t = HOOD_CONSTANTS.thickness;
     const r = HOOD_CONSTANTS.radius;
-    const fOffset = HOOD_CONSTANTS.gap + t;
+    const gap = HOOD_CONSTANTS.gap;
+    const fOffset = gap + t;
     const featVal = HOOD_CONSTANTS.evoFeature;
     const lipVal = HOOD_CONSTANTS.evoLip;
     const size = endplateSize;
@@ -402,13 +405,15 @@
     const chamferInt = chamferLeg * Math.SQRT2;
     const botInt = Math.max(5, topInt - setbackVal);
 
-    let maleFlat, femaleFlat, epVert;
+    let maleFlat, femaleFlat, epVert, maleInt, maleExt, femExt;
     if (isTwoSided) {
       const vertInt = 0.75 * size;
       epVert = vertInt + chamferLeg;
+      maleInt = { top: topInt, chamfer: chamferInt, vert: vertInt, bot: botInt, chamferLeg };
       const mVert = vertInt + t + (t * TAN_22_5);
       const mChamfer = chamferInt + (2 * t * TAN_22_5);
       const mBot = botInt + (t * TAN_22_5);
+      maleExt = { feature: featVal, vert: mVert, chamfer: mChamfer, bot: mBot, lip: lipVal };
       const maleSegs = [featVal, mVert, mChamfer, mBot, lipVal];
       const angles = [90, 45, 45, 90];
       maleFlat = computeFlatLength(maleSegs, angles, t, r);
@@ -416,15 +421,24 @@
       const fVert = mVert - (fOffset * (1 - TAN_22_5));
       const fChamfer = mChamfer + (2 * fOffset * TAN_22_5);
       const fBot = mBot - (fOffset * (1 - TAN_22_5));
-      const femSegs = [Math.max(10, featVal - fOffset), fVert, fChamfer, fBot, Math.max(10, lipVal - fOffset)];
+      femExt = {
+        feature: Math.max(10, featVal - fOffset),
+        vert: fVert,
+        chamfer: fChamfer,
+        bot: fBot,
+        lip: Math.max(10, lipVal - fOffset)
+      };
+      const femSegs = [femExt.feature, fVert, fChamfer, fBot, femExt.lip];
       femaleFlat = computeFlatLength(femSegs, angles, t, r);
     } else {
       const vertInt = 0.50 * size;
       epVert = vertInt + (2 * chamferLeg);
+      maleInt = { top: topInt, chamfer: chamferInt, vert: vertInt, bot: botInt, chamferLeg };
       const mTop = topInt + (t * TAN_22_5);
       const mChamfer = chamferInt + (2 * t * TAN_22_5);
       const mVert = vertInt + (2 * t * TAN_22_5);
       const mBot = botInt + (t * TAN_22_5);
+      maleExt = { feature: featVal, top: mTop, chamfer: mChamfer, vert: mVert, bot: mBot, lip: lipVal };
       const maleSegs = [featVal, mTop, mChamfer, mVert, mChamfer, mBot, lipVal];
       const angles = [90, 45, 45, 45, 45, 90];
       maleFlat = computeFlatLength(maleSegs, angles, t, r);
@@ -433,7 +447,15 @@
       const fChamfer = mChamfer + (2 * fOffset * TAN_22_5);
       const fVert = mVert + (2 * fOffset * TAN_22_5);
       const fBot = mBot - (fOffset * (1 - TAN_22_5));
-      const femSegs = [Math.max(10, featVal - fOffset), fTop, fChamfer, fVert, fChamfer, fBot, Math.max(10, lipVal - fOffset)];
+      femExt = {
+        feature: Math.max(10, featVal - fOffset),
+        top: fTop,
+        chamfer: fChamfer,
+        vert: fVert,
+        bot: fBot,
+        lip: Math.max(10, lipVal - fOffset)
+      };
+      const femSegs = [femExt.feature, fTop, fChamfer, fVert, fChamfer, fBot, femExt.lip];
       femaleFlat = computeFlatLength(femSegs, angles, t, r);
     }
 
@@ -442,7 +464,7 @@
       const fRet = HOOD_CONSTANTS.fasciaReturn;
       const fFlat = computeFlatLength([fRet + t, epVert + t], [90], t, r);
       const ffFlat = computeFlatLength([fRet + t + fOffset, epVert + t + fOffset], [90], t, r);
-      fasciaData = { flatLen: fFlat, female: { flatLen: ffFlat } };
+      fasciaData = { height: epVert, returnLen: fRet, flatLen: fFlat, female: { flatLen: ffFlat } };
     }
 
     const opt = optimizeWidthPlansForSection(totalWidth, t, [maleFlat], [femaleFlat], fasciaData);
@@ -454,7 +476,7 @@
     } else {
       const cap = opt.maxMaleCap > 0 ? opt.maxMaleCap : HOOD_CONSTANTS.defaultMaxSheetWidth;
       pieces = totalWidth <= cap
-        ? [{ type: "male", width: totalWidth, label: "Male" }]
+        ? [{ type: "male", width: totalWidth, xStart: 0, xEnd: totalWidth, label: "Male" }]
         : buildAlternatingChain(totalWidth, 2, Math.max(HOOD_CONSTANTS.minFemaleWidth, totalWidth + 2 * HOOD_CONSTANTS.overlap - 2 * cap));
       const parts = [];
       pieces.forEach(p => parts.push({ label: `${p.label} Hood`, w: p.width, h: p.type === "male" ? maleFlat : femaleFlat }));
@@ -464,15 +486,32 @@
       nesting = computeOptimalSheetNesting(parts, t);
     }
 
+    const hasFemale = pieces.some(p => p.type === "female");
+    if (fasciaData && !hasFemale) fasciaData.female = null;
+
     const result = {
       hoodOption,
       label: HOOD_LABELS[hoodOption],
+      isTwoSided,
+      includeFascia,
+      hasFemale,
       totalWidth,
       endplateSize: size,
+      epTop: size,
+      epVert,
+      setback: setbackVal,
       thickness: t,
+      radius: r,
+      gap,
+      fOffset,
+      maleInt,
+      maleExt,
+      femExt,
       maleFlat,
-      femaleFlat,
+      femaleFlat: hasFemale ? femaleFlat : 0,
+      fasciaData,
       fasciaFlat: fasciaData ? fasciaData.flatLen : 0,
+      fasciaFemaleFlat: (fasciaData && fasciaData.female) ? fasciaData.female.flatLen : 0,
       pieces,
       nesting,
       totalCost: nesting.totalCost
@@ -481,6 +520,498 @@
     hoodCache.set(cacheKey, result);
     return result;
   };
+
+  // =========================================================================
+  // HOOD SECTION VIEW & PLAN VIEW SVG GENERATORS (from Custom Hood Generator)
+  // =========================================================================
+  function buildRoundedSvgPath(pts, radii, toScreen) {
+    if (!pts || pts.length < 2) return "";
+    const sPts = pts.map(p => toScreen(p.x, p.y));
+    let d = `M ${sPts[0].x.toFixed(2)} ${sPts[0].y.toFixed(2)}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const vInX = pts[i].x - pts[i - 1].x;
+      const vInY = pts[i].y - pts[i - 1].y;
+      const vOutX = pts[i + 1].x - pts[i].x;
+      const vOutY = pts[i + 1].y - pts[i].y;
+      const lenIn = Math.hypot(vInX, vInY) || 1;
+      const lenOut = Math.hypot(vOutX, vOutY) || 1;
+      const rSafe = Math.min(radii[i - 1] || 0, lenIn * 0.45, lenOut * 0.45);
+      const pA = toScreen(pts[i].x - (vInX / lenIn) * rSafe, pts[i].y - (vInY / lenIn) * rSafe);
+      const pB = toScreen(pts[i].x + (vOutX / lenOut) * rSafe, pts[i].y + (vOutY / lenOut) * rSafe);
+      d += ` L ${pA.x.toFixed(2)} ${pA.y.toFixed(2)} Q ${sPts[i].x.toFixed(2)} ${sPts[i].y.toFixed(2)} ${pB.x.toFixed(2)} ${pB.y.toFixed(2)}`;
+    }
+    const last = sPts[sPts.length - 1];
+    d += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
+    return d;
+  }
+
+  Evo.buildHoodSectionSVG = function (hoodRes) {
+    const h = hoodRes;
+    const t = h.thickness;
+    const r = h.radius;
+    const fOffset = h.fOffset;
+    const bendR = r + t;
+    const isTwoSided = h.isTwoSided;
+    const showFemale = h.hasFemale;
+    const fasciaData = h.fasciaData;
+    const epTop = h.epTop;
+    const epVert = h.epVert;
+    const setback = h.setback;
+    const mInt = h.maleInt;
+    const mExt = h.maleExt;
+    const fExt = h.femExt;
+
+    const svgW = 860;
+    const svgH = 430;
+    const hoodRightX = epTop + t + (showFemale ? fOffset : 0) + (isTwoSided ? mExt.feature : 0);
+    const gapToFascia = 115;
+    const fasciaX = hoodRightX + gapToFascia;
+
+    const minX = -92;
+    const maxX = fasciaData ? (fasciaX + fasciaData.returnLen + t + 55) : (hoodRightX + 68);
+    const minY = isTwoSided ? -42 : (-mExt.feature - 36);
+    const maxY = epVert + 84;
+
+    const pad = 24;
+    const scale = Math.min((svgW - pad * 2) / (maxX - minX), (svgH - pad * 2) / (maxY - minY));
+    const panX = pad + ((svgW - pad * 2) - (maxX - minX) * scale) / 2 - minX * scale;
+    const panY = pad + ((svgH - pad * 2) - (maxY - minY) * scale) / 2 - minY * scale;
+
+    const toS = (wx, wy) => ({ x: wx * scale + panX, y: wy * scale + panY });
+    const strokeW = Math.max(2.0, t * scale * 1.4);
+
+    // Endplate outline
+    const cLeg = mInt.chamferLeg;
+    const epPts = isTwoSided
+      ? [
+          { x: 0, y: t }, { x: epTop, y: t },
+          { x: epTop, y: t + epVert - cLeg }, { x: epTop - cLeg, y: t + epVert },
+          { x: setback, y: t + epVert }, { x: setback, y: t }
+        ]
+      : [
+          { x: 0, y: t }, { x: epTop - cLeg, y: t },
+          { x: epTop, y: t + cLeg }, { x: epTop, y: t + epVert - cLeg },
+          { x: epTop - cLeg, y: t + epVert }, { x: setback, y: t + epVert }, { x: setback, y: t }
+        ];
+    const epSvgPts = epPts.map(p => toS(p.x, p.y));
+    const epPathD = epSvgPts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+
+    // Wall & Ceiling lines
+    const wallT = toS(0, minY + 14);
+    const wallB = toS(0, epVert + 70);
+    let ceilSvg = "";
+    if (isTwoSided) {
+      const cL = toS(-35, 0);
+      const cR = toS(epTop + 70, 0);
+      ceilSvg = `<line x1="${cL.x.toFixed(1)}" y1="${cL.y.toFixed(1)}" x2="${cR.x.toFixed(1)}" y2="${cR.y.toFixed(1)}" stroke="#334155" stroke-width="0.9" />
+                 <text x="${(cL.x + 8).toFixed(1)}" y="${(cL.y - 6).toFixed(1)}" font-size="10.5" fill="#475569" font-family="sans-serif">Ceiling</text>`;
+    }
+
+    const traceHood = (dims, isFem) => {
+      const pts = [];
+      const radii = [];
+      if (isTwoSided) {
+        const topY = isFem ? (t + fOffset) : t;
+        const frontX = isFem ? (epTop + t + fOffset) : (epTop + t);
+        pts.push({ x: frontX + dims.feature, y: topY });
+        pts.push({ x: frontX, y: topY }); radii.push(bendR);
+        pts.push({ x: frontX, y: topY + dims.vert }); radii.push(bendR);
+        const cDx = dims.chamfer / Math.SQRT2;
+        pts.push({ x: frontX - cDx, y: topY + dims.vert + cDx }); radii.push(bendR);
+        pts.push({ x: frontX - cDx - dims.bot, y: topY + dims.vert + cDx }); radii.push(bendR);
+        pts.push({ x: frontX - cDx - dims.bot, y: topY + dims.vert + cDx + dims.lip });
+      } else {
+        const cy = isFem ? -fOffset : 0;
+        const cx = isFem ? fOffset : 0;
+        pts.push({ x: cx, y: cy - dims.feature });
+        pts.push({ x: cx, y: cy }); radii.push(bendR);
+        const cDx = dims.chamfer / Math.SQRT2;
+        const p1 = { x: cx + dims.top, y: cy };
+        const p2 = { x: p1.x + cDx, y: p1.y + cDx };
+        const p3 = { x: p2.x, y: p2.y + dims.vert };
+        const p4 = { x: p3.x - cDx, y: p3.y + cDx };
+        const p5 = { x: p4.x - dims.bot, y: p4.y };
+        pts.push(p1, p2, p3, p4, p5, { x: p5.x, y: p5.y + dims.lip });
+        radii.push(bendR, bendR, bendR, bendR, bendR);
+      }
+      return buildRoundedSvgPath(pts, radii, toS);
+    };
+
+    const malePathD = traceHood(mExt, false);
+    const femPathD = showFemale ? traceHood(fExt, true) : "";
+
+    // Fascia SVG (Male & optional Female)
+    let fasciaSvg = "";
+    if (fasciaData) {
+      const fH = fasciaData.height;
+      const fR = fasciaData.returnLen;
+      const fyTop = t;
+      const fPts = [{ x: fasciaX + fR + t, y: fyTop }, { x: fasciaX, y: fyTop }, { x: fasciaX, y: fyTop + fH + t }];
+      const fD = buildRoundedSvgPath(fPts, [bendR], toS);
+      fasciaSvg += `<path d="${fD}" fill="none" stroke="#ea580c" stroke-width="${strokeW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`;
+
+      if (fasciaData.female) {
+        const ffX = fasciaX - fOffset;
+        const ffTopY = fyTop - fOffset;
+        const ffPts = [{ x: fasciaX + fR + t, y: ffTopY }, { x: ffX, y: ffTopY }, { x: ffX, y: fyTop + fH + t }];
+        const ffD = buildRoundedSvgPath(ffPts, [bendR], toS);
+        fasciaSvg += `<path d="${ffD}" fill="none" stroke="#9333ea" stroke-width="${strokeW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`;
+      }
+
+      const fLblPt = toS(fasciaX, fyTop - (fasciaData.female ? fOffset : 0) - 16);
+      const fHMid = toS(fasciaX + 18, fyTop + fH / 2);
+      const fRetPt = toS(fasciaX + fR / 2, fyTop - (fasciaData.female ? fOffset : 0) + 14);
+      fasciaSvg += `
+        <text x="${fLblPt.x.toFixed(1)}" y="${fLblPt.y.toFixed(1)}" font-size="11.5" font-weight="700" fill="#ea580c">${fasciaData.female ? "Fascia (M + F)" : "Fascia (Male)"}</text>
+        <text x="${fHMid.x.toFixed(1)}" y="${fHMid.y.toFixed(1)}" font-size="10.5" font-weight="700" fill="#c2410c">H: ${fH.toFixed(0)} mm</text>
+        <text x="${fRetPt.x.toFixed(1)}" y="${fRetPt.y.toFixed(1)}" font-size="10" font-weight="700" fill="#c2410c">Ret: ${fR} mm</text>
+      `;
+    }
+
+    // Dimension helper
+    const dimText = (wx, wy, txt, color, anchor = "middle") => {
+      const p = toS(wx, wy);
+      return `<text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="700" fill="${color}" font-family="sans-serif">${escapeHtml(txt)}</text>`;
+    };
+
+    const sbL = toS(0, epVert + 52);
+    const sbR = toS(setback, epVert + 52);
+    const epLbl = toS(10, t + 18);
+
+    const dimsSvg = isTwoSided
+      ? `
+        ${dimText(epTop + 14, t + mInt.vert / 2, `Face: ${mInt.vert.toFixed(1)}`, "#1e3a8a", "start")}
+        ${dimText(epTop - cLeg / 2 + 12, t + epVert - cLeg / 2 + 14, `Chamfer: ${mInt.chamfer.toFixed(1)}`, "#1e3a8a", "start")}
+        ${dimText((setback + mInt.top) / 2, t + epVert - 10, `Bot: ${mInt.bot.toFixed(1)}`, "#1e3a8a", "middle")}
+        ${dimText(epTop + t + mExt.feature / 2, t - 12, `Flange: ${mExt.feature}`, "#1e3a8a", "middle")}
+        ${dimText(setback - 8, t + epVert + mExt.lip / 2 + 4, `Lip: ${mExt.lip}`, "#1e3a8a", "end")}
+      `
+      : `
+        ${dimText(mInt.top / 2, t + 16, `Top: ${mInt.top.toFixed(1)}`, "#1e3a8a", "middle")}
+        ${dimText(epTop + 12, t + cLeg + mInt.vert / 2, `Face: ${mInt.vert.toFixed(1)}`, "#1e3a8a", "start")}
+        ${dimText(epTop - cLeg / 2 + 12, t + cLeg / 2 - 4, `Chamfer: ${mInt.chamfer.toFixed(1)}`, "#1e3a8a", "start")}
+        ${dimText((setback + mInt.top) / 2, t + epVert - 10, `Bot: ${mInt.bot.toFixed(1)}`, "#1e3a8a", "middle")}
+        ${dimText(-8, -mExt.feature / 2, `Upstand: ${mExt.feature}`, "#1e3a8a", "end")}
+        ${dimText(setback - 8, t + epVert + mExt.lip / 2 + 4, `Lip: ${mExt.lip}`, "#1e3a8a", "end")}
+      `;
+
+    return `
+      <svg id="hoodSectionSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;">
+        <defs>
+          <marker id="hdArrL" markerWidth="7" markerHeight="5" refX="0.5" refY="2.5" orient="auto"><polygon points="7 0, 0 2.5, 7 5" fill="#0f766e" /></marker>
+          <marker id="hdArrR" markerWidth="7" markerHeight="5" refX="6.5" refY="2.5" orient="auto"><polygon points="0 0, 7 2.5, 0 5" fill="#0f766e" /></marker>
+        </defs>
+        ${ceilSvg}
+        <line x1="${wallT.x.toFixed(1)}" y1="${wallT.y.toFixed(1)}" x2="${wallB.x.toFixed(1)}" y2="${wallB.y.toFixed(1)}" stroke="#334155" stroke-width="0.9" />
+        <text x="${(wallB.x - 8).toFixed(1)}" y="${(wallB.y - 4).toFixed(1)}" font-size="10.5" fill="#475569" transform="rotate(-90 ${(wallB.x - 8).toFixed(1)} ${(wallB.y - 4).toFixed(1)})">Wall</text>
+
+        <path d="${epPathD}" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4" />
+        <text x="${epLbl.x.toFixed(1)}" y="${(epLbl.y + 12).toFixed(1)}" font-size="10.5" fill="#64748b">End Plate (${epTop}mm)</text>
+
+        <path d="${malePathD}" fill="none" stroke="#2563eb" stroke-width="${strokeW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />
+        ${showFemale ? `<path d="${femPathD}" fill="none" stroke="#dc2626" stroke-width="${strokeW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />` : ""}
+        ${fasciaSvg}
+        ${dimsSvg}
+
+        <line x1="${sbL.x.toFixed(1)}" y1="${sbL.y.toFixed(1)}" x2="${sbR.x.toFixed(1)}" y2="${sbR.y.toFixed(1)}" stroke="#0f766e" stroke-width="1.2" marker-start="url(#hdArrL)" marker-end="url(#hdArrR)" />
+        <text x="${((sbL.x + sbR.x) / 2).toFixed(1)}" y="${(sbL.y - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">Setback: ${setback} mm</text>
+
+        <g transform="translate(16, ${svgH - 22})" font-size="10.5" font-family="sans-serif" fill="#334155">
+          <line x1="0" y1="5" x2="20" y2="5" stroke="#2563eb" stroke-width="3" />
+          <text x="25" y="9">Male Hood (${h.maleFlat.toFixed(1)}mm flat)</text>
+          ${showFemale ? `<line x1="195" y1="5" x2="215" y2="5" stroke="#dc2626" stroke-width="3" /><text x="220" y="9">Female Hood (${h.femaleFlat.toFixed(1)}mm flat)</text>` : ""}
+          ${fasciaData ? `<line x1="${showFemale ? 405 : 195}" y1="5" x2="${showFemale ? 425 : 215}" y2="5" stroke="#ea580c" stroke-width="3" /><text x="${showFemale ? 430 : 220}" y="9">Male Fascia (${h.fasciaFlat.toFixed(1)}mm)</text>` : ""}
+          ${(fasciaData && fasciaData.female) ? `<line x1="590" y1="5" x2="610" y2="5" stroke="#9333ea" stroke-width="3" /><text x="615" y="9">Female Fascia (${h.fasciaFemaleFlat.toFixed(1)}mm)</text>` : ""}
+        </g>
+      </svg>
+    `;
+  };
+
+  Evo.buildHoodPlanSVG = function (hoodRes) {
+    const svgW = 860;
+    const svgH = 215;
+    const padL = 65;
+    const padR = 65;
+    const totalW = hoodRes.totalWidth;
+    const scaleX = (svgW - padL - padR) / Math.max(100, totalW);
+    const boxH = Math.max(52, Math.min(76, hoodRes.endplateSize * 0.2));
+    const boxTopY = 58;
+    const boxBotY = boxTopY + boxH;
+    const pieces = hoodRes.pieces || [];
+
+    const maleSvg = pieces.filter(p => p.type === "male").map(p => {
+      const x1 = padL + p.xStart * scaleX;
+      const pw = p.width * scaleX;
+      return `
+        <rect x="${x1.toFixed(1)}" y="${boxTopY}" width="${pw.toFixed(1)}" height="${boxH}" fill="rgba(37, 99, 235, 0.12)" stroke="#2563eb" stroke-width="2" />
+        <text x="${(x1 + pw / 2).toFixed(1)}" y="${(boxTopY + boxH / 2 + 4).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">${escapeHtml(p.label)}: ${p.width.toFixed(0)} mm</text>
+      `;
+    }).join("");
+
+    const femSvg = pieces.filter(p => p.type === "female").map(p => {
+      const x1 = padL + p.xStart * scaleX;
+      const pw = p.width * scaleX;
+      const femPadY = 6;
+      return `
+        <rect x="${x1.toFixed(1)}" y="${boxTopY - femPadY}" width="${pw.toFixed(1)}" height="${boxH + 2 * femPadY}" fill="rgba(220, 38, 38, 0.12)" stroke="#dc2626" stroke-width="2" />
+        <text x="${(x1 + pw / 2).toFixed(1)}" y="${(boxTopY + boxH / 2 + 4).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#b91c1c">${escapeHtml(p.label)}: ${p.width.toFixed(0)} mm</text>
+      `;
+    }).join("");
+
+    let overlapsSvg = "";
+    for (let i = 0; i < pieces.length - 1; i++) {
+      const pA = pieces[i];
+      const pB = pieces[i + 1];
+      const ovStart = Math.max(pA.xStart, pB.xStart);
+      const ovEnd = Math.min(pA.xEnd, pB.xEnd);
+      if (ovEnd > ovStart + 1) {
+        const ox1 = padL + ovStart * scaleX;
+        const ox2 = padL + ovEnd * scaleX;
+        const mx = (ox1 + ox2) / 2;
+        overlapsSvg += `
+          <line x1="${ox1.toFixed(1)}" y1="${boxTopY - 22}" x2="${ox1.toFixed(1)}" y2="${boxBotY + 22}" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" />
+          <line x1="${ox2.toFixed(1)}" y1="${boxTopY - 22}" x2="${ox2.toFixed(1)}" y2="${boxBotY + 22}" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" />
+          <line x1="${ox1.toFixed(1)}" y1="${boxTopY - 24}" x2="${ox2.toFixed(1)}" y2="${boxTopY - 24}" stroke="#0f766e" stroke-width="1.2" />
+          <rect x="${(mx - 36).toFixed(1)}" y="${boxTopY - 32}" width="72" height="14" fill="#ffffff" />
+          <text x="${mx.toFixed(1)}" y="${boxTopY - 21}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f766e" font-family="monospace">${(ovEnd - ovStart).toFixed(0)} overlap</text>
+        `;
+      }
+    }
+
+    const xLeft = padL;
+    const xRight = padL + totalW * scaleX;
+    const totalY = boxBotY + 34;
+
+    return `
+      <svg id="hoodPlanSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;">
+        <line x1="${padL - 20}" y1="${boxTopY - 6}" x2="${(xRight + 20).toFixed(1)}" y2="${boxTopY - 6}" stroke="#94a3b8" stroke-width="1" />
+        <text x="${padL - 18}" y="${boxTopY - 12}" font-size="10" fill="#64748b">Wall Face (Top-Down Hood Plan)</text>
+        ${maleSvg}
+        ${femSvg}
+        ${overlapsSvg}
+        <line x1="${xLeft}" y1="${totalY}" x2="${xRight.toFixed(1)}" y2="${totalY}" stroke="#1e293b" stroke-width="1.3" />
+        <line x1="${xLeft}" y1="${totalY - 5}" x2="${xLeft}" y2="${totalY + 5}" stroke="#1e293b" stroke-width="1.3" />
+        <line x1="${xRight.toFixed(1)}" y1="${totalY - 5}" x2="${xRight.toFixed(1)}" y2="${totalY + 5}" stroke="#1e293b" stroke-width="1.3" />
+        <rect x="${((xLeft + xRight) / 2 - 115).toFixed(1)}" y="${totalY - 9}" width="230" height="16" fill="#ffffff" />
+        <text x="${((xLeft + xRight) / 2).toFixed(1)}" y="${totalY + 3}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="monospace">Overall Hood Width: ${totalW.toFixed(0)} mm</text>
+      </svg>
+    `;
+  };
+
+  function ensureHoodModalDom() {
+    if (document.getElementById("hoodDrawingModal")) return;
+    if (!document.getElementById("hoodModalStyles")) {
+      const st = document.createElement("style");
+      st.id = "hoodModalStyles";
+      st.textContent = `
+        .hd-backdrop {
+          position: fixed; inset: 0; background: rgba(15, 23, 42, 0.58);
+          display: none; align-items: center; justify-content: center;
+          z-index: 1210; padding: 18px;
+        }
+        .hd-backdrop.active { display: flex; }
+        .hd-card {
+          background: #ffffff; border-radius: 10px; width: 100%; max-width: 960px;
+          max-height: 92vh; display: flex; flex-direction: column;
+          box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28); overflow: hidden;
+          border: 1px solid #cbd5e1;
+        }
+        .hd-header {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 12px 18px; background: #0f172a; color: #f8fafc; gap: 12px;
+        }
+        .hd-header h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
+        .hd-body { padding: 14px 18px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+        .hd-section-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: #475569; margin: 2px 0 4px; }
+        .hd-bom-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .hd-bom-table th { background: #f1f5f9; color: #334155; text-align: left; padding: 6px 8px; border-bottom: 2px solid #cbd5e1; }
+        .hd-bom-table td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
+        .hd-bom-table th.num, .hd-bom-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+        .hd-footer {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 11px 18px; background: #f8fafc; border-top: 1px solid #e2e8f0; gap: 10px;
+        }
+        @media print { .hd-backdrop { display: none !important; } }
+      `;
+      document.head.appendChild(st);
+    }
+
+    const div = document.createElement("div");
+    div.id = "hoodDrawingModal";
+    div.className = "hd-backdrop";
+    div.setAttribute("role", "dialog");
+    div.setAttribute("aria-modal", "true");
+    div.innerHTML = `
+      <div class="hd-card">
+        <div class="hd-header">
+          <h3 id="hdModalTitle">Hood &amp; Fascia Drawing</h3>
+          <button type="button" class="btn btn-dark" id="hdCloseBtn">&times; Close</button>
+        </div>
+        <div class="hd-body" id="hdModalBody"></div>
+        <div class="hd-footer">
+          <span id="hdFooterNote" style="font-size:11.5px;color:#64748b;"></span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-primary" id="hdDownloadSvgBtn">&#8681; Download SVG</button>
+            <button type="button" class="btn btn-dark" id="hdPrintBtn">&#128424; Print Hood Drawing</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(div);
+
+    const close = () => div.classList.remove("active");
+    document.getElementById("hdCloseBtn").addEventListener("click", close);
+    div.addEventListener("click", e => { if (e.target.id === "hoodDrawingModal") close(); });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && div.classList.contains("active")) close();
+    });
+
+    document.getElementById("hdDownloadSvgBtn").addEventListener("click", () => {
+      const sel = Evo.state.selectedCell;
+      const res = sel && sel.result;
+      const h = res && res.hoodRes;
+      if (!h) return;
+      const secSvg = document.getElementById("hoodSectionSvg");
+      const planSvg = document.getElementById("hoodPlanSvg");
+      if (!secSvg || !planSvg) return;
+      const combined = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 660" width="860" height="660" style="background:#ffffff">
+        <g transform="translate(0,0)">${secSvg.innerHTML}</g>
+        <g transform="translate(0,440)">${planSvg.innerHTML}</g>
+      </svg>`;
+      const blob = new Blob([combined], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `HoodDrawing-${h.hoodOption}-${res.w}x${res.h}.svg`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("hdPrintBtn").addEventListener("click", () => {
+      const sel = Evo.state.selectedCell;
+      const res = sel && sel.result;
+      const h = res && res.hoodRes;
+      const printSheet = document.getElementById("printSheet");
+      if (!h || !printSheet) return;
+      const bodyHtml = document.getElementById("hdModalBody").innerHTML;
+      printSheet.innerHTML = `
+        <div class="print-header">
+          <div>
+            <h1>Securodoor ${escapeHtml(h.label)} — Hood &amp; Fascia Drawing</h1>
+            <div class="print-sub">Clear Opening: <strong>${res.w} &times; ${res.h} mm</strong> &bull; Overall Hood Width: <strong>${h.totalWidth} mm</strong> &bull; Endplate: <strong>${h.endplateSize} mm</strong> &bull; Cost: <strong>${fmtGBP(h.totalCost, false)}</strong></div>
+          </div>
+          <div class="print-meta-right"><div>Printed: ${escapeHtml(new Date().toLocaleDateString("en-GB"))}</div></div>
+        </div>
+        ${bodyHtml}
+      `;
+      const prevTitle = document.title;
+      document.title = `Hood-${h.hoodOption}-${res.w}x${res.h}`;
+      window.addEventListener("afterprint", () => {
+        document.title = prevTitle;
+        printSheet.innerHTML = "";
+      }, { once: true });
+      window.print();
+    });
+  }
+
+  Evo.openHoodDrawingModal = function () {
+    const sel = Evo.state.selectedCell;
+    if (!sel || !sel.result || !sel.result.valid) {
+      alert("Select a cell or calculate a custom size BOM first.");
+      return;
+    }
+    const res = sel.result;
+    const hoodOption = res.hoodRes ? res.hoodRes.hoodOption : (document.getElementById("hoodOption")?.value || "none");
+    if (!hoodOption || hoodOption === "none") {
+      alert("No hood is selected. Choose a Hood option (2-Sided Evo or 3-Sided Evo) in the toolbar first.");
+      return;
+    }
+
+    const h = res.hoodRes || Evo.calculateHood(res.overallEndplatesMm, res.endplateRes.size, hoodOption);
+    if (!h) return;
+
+    ensureHoodModalDom();
+    const pieceCount = h.pieces.length;
+    const maleCnt = h.pieces.filter(p => p.type === "male").length;
+    const femCnt = h.pieces.filter(p => p.type === "female").length;
+    const pieceSummary = `${pieceCount} Piece${pieceCount > 1 ? "s" : ""} (${maleCnt}M${femCnt ? " + " + femCnt + "F" : ""})`;
+
+    document.getElementById("hdModalTitle").textContent =
+      `Hood Drawing — ${h.label} (${res.w} × ${res.h} mm C/O • ${h.totalWidth} mm O/All Width)`;
+    document.getElementById("hdFooterNote").textContent =
+      `0.9mm Galv (r=3.0mm, k=0.45) • ${pieceSummary} • Nested Material Cost: ${fmtGBP(h.totalCost, false)}`;
+
+    const nestRows = h.nesting.groups.map(g => `
+      <tr>
+        <td><code>${escapeHtml(g.sheet.code)}</code></td>
+        <td>${escapeHtml(g.sheet.desc)}</td>
+        <td class="num">${g.qty}</td>
+        <td>${escapeHtml(g.partBundles.join(" | "))}</td>
+        <td class="num">${fmtGBP(g.sheet.cost, false)}</td>
+        <td class="num"><strong>${fmtGBP(g.sheet.cost * g.qty, false)}</strong></td>
+      </tr>
+    `).join("");
+
+    document.getElementById("hdModalBody").innerHTML = `
+      <div class="plan-dims-strip">
+        <div class="plan-dim-badge">Hood Style: <strong>${escapeHtml(h.label)}</strong></div>
+        <div class="plan-dim-badge">End Plate: <strong>${h.endplateSize} mm</strong></div>
+        <div class="plan-dim-badge">Overall Width: <strong>${h.totalWidth} mm</strong></div>
+        <div class="plan-dim-badge">Makeup: <strong>${escapeHtml(pieceSummary)}</strong></div>
+        <div class="plan-dim-badge">Male Flat: <strong>${h.maleFlat.toFixed(1)} mm</strong></div>
+        ${h.hasFemale ? `<div class="plan-dim-badge">Female Flat: <strong>${h.femaleFlat.toFixed(1)} mm</strong></div>` : ""}
+        ${h.includeFascia ? `<div class="plan-dim-badge">Fascia Flat: <strong>${h.fasciaFlat.toFixed(1)} mm${h.hasFemale ? ` / F: ${h.fasciaFemaleFlat.toFixed(1)} mm` : ""}</strong></div>` : ""}
+        <div class="plan-dim-badge">Hood BOM Cost: <strong style="color:#065f46">${fmtGBP(h.totalCost, false)}</strong></div>
+      </div>
+
+      <div>
+        <div class="hd-section-label">Section Profile (${escapeHtml(h.label)}${h.hasFemale ? " — Male & Female" : " — Single Piece"})</div>
+        ${Evo.buildHoodSectionSVG(h)}
+      </div>
+
+      <div>
+        <div class="hd-section-label">Plan View (Top-Down Width &amp; ${h.hasFemale ? "250mm Overlaps" : "Single Sheet"})</div>
+        ${Evo.buildHoodPlanSVG(h)}
+      </div>
+
+      <div>
+        <div class="hd-section-label">BOM Sheet Nesting Confirmation</div>
+        <table class="hd-bom-table">
+          <thead>
+            <tr>
+              <th>Stock Code</th>
+              <th>Sheet Description</th>
+              <th class="num">Qty</th>
+              <th>Nested Parts on Sheet</th>
+              <th class="num">Unit (&pound;)</th>
+              <th class="num">Total (&pound;)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${nestRows || `<tr><td colspan="6" style="color:#b91c1c;">${escapeHtml((h.nesting.warnings || []).join(" ") || "Sheet size exceeded")}</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr style="background:#f8fafc;font-weight:700;">
+              <td colspan="5" class="num">Hood &amp; Fascia Material Total</td>
+              <td class="num">${fmtGBP(h.totalCost, false)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    `;
+
+    document.getElementById("hoodDrawingModal").classList.add("active");
+  };
+
+  function bindHoodButton() {
+    const btn = document.getElementById("openHoodViewBtn");
+    if (btn) btn.addEventListener("click", Evo.openHoodDrawingModal);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindHoodButton);
+  } else {
+    bindHoodButton();
+  }
 
   // Hook into Evo.calculateBOM so existing files need minimal changes
   const baseCalculateBOM = Evo.calculateBOM;
