@@ -77,7 +77,7 @@
       roundPounds: false,
       marginPct: parseFloat(document.getElementById("marginPct").value) || 0,
       discountPct: parseFloat(document.getElementById("discountPct").value) || 0,
-      mfgHourlyRate: mfgRateEl ? (mfgRateEl.value === "" ? 0 : (parseFloat(mfgRateEl.value) || 0)) : 14
+      mfgHourlyRate: mfgRateEl ? (mfgRateEl.value === "" ? 0 : (parseFloat(mfgRateEl.value) || 0)) : 14,
       hoodOption: document.getElementById("hoodOption")?.value || "none",
       hoodOnly: !!document.getElementById("hoodOnlyFilter")?.checked,
     };
