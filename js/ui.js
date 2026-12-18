@@ -78,6 +78,8 @@
       marginPct: parseFloat(document.getElementById("marginPct").value) || 0,
       discountPct: parseFloat(document.getElementById("discountPct").value) || 0,
       mfgHourlyRate: mfgRateEl ? (mfgRateEl.value === "" ? 0 : (parseFloat(mfgRateEl.value) || 0)) : 14
+      hoodOption: document.getElementById("hoodOption")?.value || "none",
+      hoodOnly: !!document.getElementById("hoodOnlyFilter")?.checked,
     };
   }
 
@@ -1850,7 +1852,7 @@
     renderMatrix();
   });
 
-  ["productType", "motorType", "powderCoated", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
+  ["productType", "motorType", "powderCoated", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode","hoodOption", "hoodOnlyFilter", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("change", renderMatrix);
