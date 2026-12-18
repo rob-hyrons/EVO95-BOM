@@ -6,20 +6,32 @@
 
   Evo.buildPlanViewSVG = function (res) {
     const appData = Evo.state.appData;
+    const isEvo75 = res.product === "evo75";
+    const slatPitchMm = res.slatPitchMm || (isEvo75 ? 75 : 95);
+    const guideWidthMm = res.guideWidthMm || (isEvo75 ? 65 : 83);
+    const angleThickMm = res.angleThickMm || (isEvo75 ? 3 : 5);
+    const overhangSideMm = isEvo75 ? 40 : 54.5;
+    const guideCode = isEvo75
+      ? (res.isEvo75Wind
+          ? ((appData.extraPrices && appData.extraPrices.evo75WindGuideCode) || "CS6-0S0")
+          : ((appData.extraPrices && appData.extraPrices.evo75GuideCode) || "CS502S4"))
+      : "CS954S0";
+    const angleCode = isEvo75 ? ((appData.extraPrices && appData.extraPrices.evo75AngleCode) || "CS402S4") : "CS410S4";
+
     const epSize = res.endplateRes.size;
     const offL = res.endplateRes.left.offsetMm;
     const offR = res.endplateRes.right.offsetMm;
 
     const cx = 520;
     const coHalf = 195;
-    const guideW = 58;
-    const angThick = 6;
+    const guideW = isEvo75 ? 46 : 58;
+    const angThick = isEvo75 ? 4.5 : 6;
     const wallFaceY = 98;
     const guideTopY = 102;
     const guideBotY = 158;
     const lathMidY = 130;
     const lathHalfH = 5.5;
-    const lathPen = 44;
+    const lathPen = isEvo75 ? 32 : 44;
     const epBotY = 250;
 
     const offVisL = Math.round(offL * 0.95);
@@ -125,6 +137,18 @@
       const gNibIn = co + dir * 15;
       const gMouthTop = lathMidY - 12;
       const gMouthBot = lathMidY + 12;
+      const brushSvg = isEvo75
+        ? ""
+        : `
+          <rect ${rectAttr(gNibIn - dir * 4, gNibIn - dir * 22, guideTopY + 3, guideTopY + 11)} fill="#e2e8f0" stroke="#475569" stroke-width="0.9" />
+          <rect ${rectAttr(gNibIn - dir * 6, gNibIn - dir * 20, guideTopY + 11, lathMidY - lathHalfH)} fill="#94a3b8" opacity="0.55" />
+          <circle cx="${gNibIn - dir * 13}" cy="${guideTopY + 7}" r="1.8" fill="#334155" />
+
+          <rect ${rectAttr(gNibIn - dir * 4, gNibIn - dir * 22, guideBotY - 11, guideBotY - 3)} fill="#e2e8f0" stroke="#475569" stroke-width="0.9" />
+          <rect ${rectAttr(gNibIn - dir * 6, gNibIn - dir * 20, lathMidY + lathHalfH, guideBotY - 11)} fill="#94a3b8" opacity="0.55" />
+          <circle cx="${gNibIn - dir * 13}" cy="${guideBotY - 7}" r="1.8" fill="#334155" />
+        `;
+
       const guideSvg = `
         <path d="M ${co} ${gMouthTop}
                  L ${gNibIn} ${gMouthTop}
@@ -143,16 +167,8 @@
                  L ${gNibIn - dir * gWall} ${gMouthTop - gWall}
                  L ${co} ${gMouthTop - gWall} Z"
               fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2" />
-
-        <rect ${rectAttr(gNibIn - dir * 4, gNibIn - dir * 22, guideTopY + 3, guideTopY + 11)} fill="#e2e8f0" stroke="#475569" stroke-width="0.9" />
-        <rect ${rectAttr(gNibIn - dir * 6, gNibIn - dir * 20, guideTopY + 11, lathMidY - lathHalfH)} fill="#94a3b8" opacity="0.55" />
-        <circle cx="${gNibIn - dir * 13}" cy="${guideTopY + 7}" r="1.8" fill="#334155" />
-
-        <rect ${rectAttr(gNibIn - dir * 4, gNibIn - dir * 22, guideBotY - 11, guideBotY - 3)} fill="#e2e8f0" stroke="#475569" stroke-width="0.9" />
-        <rect ${rectAttr(gNibIn - dir * 6, gNibIn - dir * 20, lathMidY + lathHalfH, guideBotY - 11)} fill="#94a3b8" opacity="0.55" />
-        <circle cx="${gNibIn - dir * 13}" cy="${guideBotY - 7}" r="1.8" fill="#334155" />
-
-        <text x="${(co + gBack) / 2}" y="${guideBotY + 14}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">83mm Guide (CS954S0)</text>
+        ${brushSvg}
+        <text x="${(co + gBack) / 2}" y="${guideBotY + 14}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">${guideWidthMm}mm ${res.isEvo75Wind ? "Wind Guide" : "Guide"} (${escapeHtml(guideCode)})</text>
       `;
 
       const leg50Vis = isFolded && !isRev ? Math.min(34, offVis - epThickVis - 3) : 34;
@@ -160,8 +176,8 @@
         M ${gBack} ${wallFaceY}
         L ${gBack} ${guideBotY}
         L ${angBack} ${guideBotY}
-        L ${angBack} ${wallFaceY + 6}
-        L ${angBack + dir * leg50Vis} ${wallFaceY + 6}
+        L ${angBack} ${wallFaceY + angThick}
+        L ${angBack + dir * leg50Vis} ${wallFaceY + angThick}
         L ${angBack + dir * leg50Vis} ${wallFaceY}
         Z
       `;
@@ -190,7 +206,7 @@
         configTitle = `${sideTag}: Reveal — ${epSide.offsetMm}mm (Flat EP + 2 Angles)`;
         calloutLines = [
           { y: 175, label: `Flat Endplate ${epSide.thickness}mm (${epSide.code})`, color: "#0f172a", targetX: epOuter },
-          { y: 194, label: `50×50×5 Reveal Angle (${appData.extraPrices.revealAngleCode || "CS604S1"})`, color: "#1d4ed8", targetX: epInner - dir * 5 },
+          { y: 194, label: `50×50×5 Reveal Angle (${(appData.extraPrices && appData.extraPrices.revealAngleCode) || "CS604S1"})`, color: "#1d4ed8", targetX: epInner - dir * 5 },
           { y: 213, label: "2 Angles bolted = U-Channel", color: "#1d4ed8", targetX: boltX }
         ];
         bracketSvg = `
@@ -202,23 +218,23 @@
       } else if (isFolded) {
         const foldFlangeLen = Math.min(30, offVis - 4);
         const foldedPath = `
-          M ${epOuter} ${wallFaceY + 6}
+          M ${epOuter} ${wallFaceY + angThick}
           L ${epOuter} ${epBotY}
           L ${epInner} ${epBotY}
-          L ${epInner} ${wallFaceY + 11}
-          L ${epInner - dir * foldFlangeLen} ${wallFaceY + 11}
-          L ${epInner - dir * foldFlangeLen} ${wallFaceY + 6}
+          L ${epInner} ${wallFaceY + angThick + 5}
+          L ${epInner - dir * foldFlangeLen} ${wallFaceY + angThick + 5}
+          L ${epInner - dir * foldFlangeLen} ${wallFaceY + angThick}
           Z
         `;
         const boltX = epInner - dir * Math.round(foldFlangeLen * 0.55);
         configTitle = `${sideTag}: Face Fix — ${epSide.offsetMm}mm (Folded EP)`;
         calloutLines = [
           { y: 180, label: `Folded Endplate (${epSide.code})`, color: "#0f172a", targetX: epOuter },
-          { y: 199, label: "90° Fold bolted to 75×50×5 Angle", color: "#0369a1", targetX: boltX }
+          { y: 199, label: `90° Fold bolted to 75×50×${angleThickMm} Angle`, color: "#0369a1", targetX: boltX }
         ];
         bracketSvg = `
           <path d="${foldedPath}" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.35" />
-          ${drawVertBolt(boltX, wallFaceY, wallFaceY + 11)}
+          ${drawVertBolt(boltX, wallFaceY, wallFaceY + angThick + 5)}
           <line x1="${epOuter + dir * 6}" y1="${wallFaceY + 40}" x2="${epInner - dir * 6}" y2="${wallFaceY + 40}" stroke="#64748b" stroke-width="0.9" stroke-dasharray="3 2" />
           <line x1="${epOuter + dir * 6}" y1="${epBotY - 36}" x2="${epInner - dir * 6}" y2="${epBotY - 36}" stroke="#64748b" stroke-width="0.9" stroke-dasharray="3 2" />
         `;
@@ -226,14 +242,14 @@
         const uThick = 4;
         const uLegDepth = 40;
         const uPath = `
-          M ${epInner} ${wallFaceY + 6}
-          L ${angBack} ${wallFaceY + 6}
-          L ${angBack} ${wallFaceY + 6 + uLegDepth}
-          L ${angBack + dir * uThick} ${wallFaceY + 6 + uLegDepth}
-          L ${angBack + dir * uThick} ${wallFaceY + 6 + uThick}
-          L ${epInner - dir * uThick} ${wallFaceY + 6 + uThick}
-          L ${epInner - dir * uThick} ${wallFaceY + 6 + uLegDepth}
-          L ${epInner} ${wallFaceY + 6 + uLegDepth}
+          M ${epInner} ${wallFaceY + angThick}
+          L ${angBack} ${wallFaceY + angThick}
+          L ${angBack} ${wallFaceY + angThick + uLegDepth}
+          L ${angBack + dir * uThick} ${wallFaceY + angThick + uLegDepth}
+          L ${angBack + dir * uThick} ${wallFaceY + angThick + uThick}
+          L ${epInner - dir * uThick} ${wallFaceY + angThick + uThick}
+          L ${epInner - dir * uThick} ${wallFaceY + angThick + uLegDepth}
+          L ${epInner} ${wallFaceY + angThick + uLegDepth}
           Z
         `;
         const boltX = (epInner + angBack) / 2;
@@ -242,12 +258,12 @@
         calloutLines = [
           { y: 175, label: `Flat Endplate ${epSide.thickness}mm (${epSide.code})`, color: "#0f172a", targetX: epOuter },
           { y: 194, label: `60×${epSize - 10}×48 U-Channel (${uCode})`, color: "#b45309", targetX: epInner - dir * uThick },
-          { y: 213, label: "75×50×5 Angle (CS410S4)", color: "#334155", targetX: angBack }
+          { y: 213, label: `75×50×${angleThickMm} Angle (${angleCode})`, color: "#334155", targetX: angBack }
         ];
         bracketSvg = `
           ${hasU ? `<path d="${uPath}" fill="#fef3c7" stroke="#b45309" stroke-width="1.3" />` : ""}
           <rect ${rectAttr(epOuter, epInner, wallFaceY, epBotY)} fill="#e2e8f0" stroke="#0f172a" stroke-width="1.35" />
-          ${drawVertBolt(boltX, wallFaceY, wallFaceY + 6 + uThick)}
+          ${drawVertBolt(boltX, wallFaceY, wallFaceY + angThick + uThick)}
           ${drawHorizBolt(epOuter, epInner - dir * uThick, wallFaceY + 28, isLeft)}
         `;
       }
@@ -315,8 +331,8 @@
 
         <rect x="${lathL}" y="${lathMidY - lathHalfH}" width="${lathR - lathL}" height="${lathHalfH * 2}" fill="#f1f5f9" stroke="#0f172a" stroke-width="1.35" />
         <line x1="${lathL}" y1="${lathMidY}" x2="${lathR}" y2="${lathMidY}" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="6 3" />
-        <text x="${cx}" y="82" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">95mm Insulated Curtain Lath (${res.slatQty} slats)</text>
-        <text x="${cx}" y="94" text-anchor="middle" font-size="9.5" fill="#64748b">63.5mm guide penetration each side</text>
+        <text x="${cx}" y="82" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">${slatPitchMm}mm ${isEvo75 ? "Galv Solid" : "Insulated"} Curtain Lath (${res.slatQty} slats)</text>
+        <text x="${cx}" y="94" text-anchor="middle" font-size="9.5" fill="#64748b">${overhangSideMm}mm guide penetration each side</text>
         <line x1="${cx}" y1="98" x2="${cx}" y2="${lathMidY - lathHalfH}" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="2 2" />
 
         ${drawSide(true)}
@@ -363,7 +379,7 @@
           <text x="17" y="9">Structural Wall</text>
 
           <rect x="110" y="0" width="12" height="10" fill="#cbd5e1" stroke="#0f172a" stroke-width="1" />
-          <text x="127" y="9">Guide &amp; 75×50×5 Angle</text>
+          <text x="127" y="9">Guide &amp; 75×50×${angleThickMm} Angle</text>
 
           <rect x="260" y="0" width="12" height="10" fill="#e2e8f0" stroke="#0f172a" stroke-width="1" />
           <text x="277" y="9">Endplate (Folded / Flat)</text>
@@ -385,15 +401,17 @@
     const selectedCell = Evo.state.selectedCell;
     if (!selectedCell || !selectedCell.result || !selectedCell.result.valid) return;
     const res = selectedCell.result;
+    const isEvo75 = res.product === "evo75";
+    const productLabel = res.productLabel || (isEvo75 ? "Evo 75" : "Evo 95");
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
     Evo.state.activeModalType = "plan";
 
     document.getElementById("planModalTitle").textContent =
-      `Plan View — Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
+      `Plan View — ${productLabel} • Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
     const noteEl = document.getElementById("planModalFooterNote");
     if (noteEl) {
-      noteEl.innerHTML = "Plan view (looking down) &bull; Detailed Guide, Angle, Endplate, Barrel Cut &amp; Reveal Fixing Assembly &bull; All dimensions in mm";
+      noteEl.innerHTML = `Plan view (looking down) &bull; ${escapeHtml(productLabel)} Guide, Angle, Endplate, Barrel Cut &amp; Reveal Fixing Assembly &bull; All dimensions in mm`;
     }
     document.getElementById("planModalBody").innerHTML = `
       <div class="plan-dims-strip">
@@ -411,9 +429,15 @@
   };
 
   Evo.buildSectionViewSVG = function (res) {
+    const isEvo75 = res.product === "evo75";
+    const productLabel = res.productLabel || (isEvo75 ? "Evo 75" : "Evo 95");
+    const hangDownMm = res.hangDownMm !== undefined ? res.hangDownMm : (isEvo75 ? 50 : 100);
+    const guideBellingMm = res.guideBellingMm !== undefined ? res.guideBellingMm : (isEvo75 ? 50 : 30);
+    const slatPitchMm = res.slatPitchMm || (isEvo75 ? 75 : 95);
+
     const epSize = res.endplateRes.size;
     const epVis = Math.round(epSize * 0.36);
-    const hangVis = 36; // 100mm hang down at 0.36 scale
+    const hangVis = Math.max(18, Math.round(hangDownMm * 0.36)); // 36px for 100mm, 18px for 50mm
     const openVis = 340;
 
     const yFloor = 580;
@@ -422,8 +446,9 @@
     const yEpTop = yEpBot - epVis;
 
     const xGuideL = 275;
-    const guideVisW = 34; // 83mm guide
+    const guideVisW = isEvo75 ? 27 : 34; // 65mm vs 83mm guide
     const xGuideR = xGuideL + guideVisW;
+    const guideMidX = Math.round((xGuideL + xGuideR) / 2);
     const xEpR = xGuideL + epVis;
     const cham = Math.round(epVis * 0.22);
 
@@ -432,7 +457,7 @@
     const axleR = Math.max(12, Math.round(epVis * 0.14));
     const coilR = Math.round(epVis * 0.34);
 
-    const guideCutMm = (res.effectiveH || (res.h + 100)) + 30;
+    const guideCutMm = (res.effectiveH || (res.h + hangDownMm)) + guideBellingMm;
     const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " / Powder Coated" : "");
 
     const vDim = (x, y1, y2, label) => {
@@ -442,6 +467,22 @@
         <text x="${x - 8}" y="${mid}" text-anchor="middle" transform="rotate(-90 ${x - 8} ${mid})" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">${escapeHtml(label)}</text>
       `;
     };
+
+    const bottomSectionSvg = isEvo75
+      ? `
+        <!-- Evo 75 T-Section Bottom Rail (CS301S0) -->
+        <path d="M ${coilCx - coilR + 2} ${coilCy + 2} Q ${guideMidX} ${yEpBot - 14} ${guideMidX} ${yEpBot}"
+              fill="none" stroke="#0f172a" stroke-width="3.2" />
+        <rect x="${guideMidX - 3}" y="${yEpBot}" width="6" height="${Math.max(6, hangVis - 4)}" fill="#cbd5e1" stroke="#0f172a" stroke-width="1" />
+        <rect x="${guideMidX - 7}" y="${yOpenTop - 4}" width="14" height="4" fill="#64748b" stroke="#0f172a" stroke-width="0.9" />
+      `
+      : `
+        <!-- Evo 95 Curtain + Bottom Bar & Weather Seal -->
+        <path d="M ${coilCx - coilR + 2} ${coilCy + 2} Q ${guideMidX} ${yEpBot - 14} ${guideMidX} ${yEpBot}"
+              fill="none" stroke="#0f172a" stroke-width="3.5" />
+        <rect x="${guideMidX - 4}" y="${yEpBot}" width="8" height="${hangVis - 6}" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.1" />
+        <circle cx="${guideMidX}" cy="${yOpenTop - 3}" r="3.2" fill="#334155" stroke="#0f172a" stroke-width="0.9" />
+      `;
 
     return `
       <svg id="sectionViewSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 620" width="100%" style="max-width:740px;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;">
@@ -463,16 +504,16 @@
         <line x1="88" y1="${yOpenTop}" x2="${xGuideL - 4}" y2="${yOpenTop}" stroke="#64748b" stroke-width="0.9" />
         <line x1="88" y1="${yFloor}" x2="170" y2="${yFloor}" stroke="#64748b" stroke-width="0.9" />
 
-        <!-- Vertical Dimension Chain (Endplate / 100 Hang-Down / Clear Opening) -->
+        <!-- Vertical Dimension Chain (Endplate / Hang-Down / Clear Opening) -->
         ${vDim(106, yEpTop, yEpBot, `${epSize}`)}
-        ${vDim(106, yEpBot, yOpenTop, "100")}
+        ${vDim(106, yEpBot, yOpenTop, `${hangDownMm}`)}
         ${vDim(106, yOpenTop, yFloor, `${res.h}`)}
 
-        <!-- 83mm Vertical Guide Channel (CS954S0) -->
+        <!-- Vertical Guide Channel -->
         <rect x="${xGuideL}" y="${yEpBot}" width="${guideVisW}" height="${yFloor - yEpBot}" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2" />
-        <line x1="${xGuideL + 10}" y1="${yEpBot}" x2="${xGuideL + 10}" y2="${yFloor}" stroke="#475569" stroke-width="1" />
-        <line x1="${xGuideR - 10}" y1="${yEpBot}" x2="${xGuideR - 10}" y2="${yFloor}" stroke="#475569" stroke-width="1" />
-        <!-- 30mm Guide Belling Flare -->
+        <line x1="${xGuideL + 8}" y1="${yEpBot}" x2="${xGuideL + 8}" y2="${yFloor}" stroke="#475569" stroke-width="1" />
+        <line x1="${xGuideR - 8}" y1="${yEpBot}" x2="${xGuideR - 8}" y2="${yFloor}" stroke="#475569" stroke-width="1" />
+        <!-- Guide Belling Flare -->
         <path d="M ${xGuideL + 4} ${yEpBot} Q ${xGuideL - 3} ${yEpBot + 10} ${xGuideL} ${yEpBot + 18}" fill="none" stroke="#1d4ed8" stroke-width="1.4" />
 
         <!-- Dynamic Chamfered Endplate -->
@@ -481,29 +522,26 @@
         <line x1="${xGuideR}" y1="${yEpBot}" x2="${xEpR - cham}" y2="${yEpBot}" stroke="#ea580c" stroke-width="2.2" />
         <line x1="${xEpR - cham}" y1="${yEpBot}" x2="${xEpR}" y2="${yEpBot - cham}" stroke="#ea580c" stroke-width="2.2" />
 
-        <!-- Axle Barrel & Coiled 95mm Curtain -->
+        <!-- Axle Barrel & Coiled Curtain -->
         <circle cx="${coilCx}" cy="${coilCy}" r="${coilR}" fill="none" stroke="#334155" stroke-width="4" stroke-dasharray="12 4" />
         <circle cx="${coilCx}" cy="${coilCy}" r="${Math.max(axleR + 4, coilR - 8)}" fill="none" stroke="#475569" stroke-width="2.5" stroke-dasharray="9 3" />
         <circle cx="${coilCx}" cy="${coilCy}" r="${axleR}" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
         <circle cx="${coilCx}" cy="${coilCy}" r="${Math.max(8, axleR - 4)}" fill="#ffffff" stroke="#64748b" stroke-width="1" />
 
-        <!-- Curtain Dropping Into 100mm Hang-Down Zone + Bottom Bar & Seal -->
-        <path d="M ${coilCx - coilR + 2} ${coilCy + 2} Q ${xGuideL + 17} ${yEpBot - 14} ${xGuideL + 17} ${yEpBot}"
-              fill="none" stroke="#0f172a" stroke-width="3.5" />
-        <rect x="${xGuideL + 13}" y="${yEpBot}" width="8" height="${hangVis - 6}" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.1" />
-        <circle cx="${xGuideL + 17}" cy="${yOpenTop - 3}" r="3.2" fill="#334155" stroke="#0f172a" stroke-width="0.9" />
+        <!-- Curtain Dropping Into Hang-Down Zone + Bottom Bar / T-Section -->
+        ${bottomSectionSvg}
 
         <!-- Right-hand Callout Annotations -->
         <g font-family="sans-serif" font-size="11.5" fill="#0f172a">
           <rect x="465" y="70" width="250" height="228" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
-          <text x="482" y="96" font-size="13" font-weight="700" fill="#1d4ed8">Section Specification</text>
+          <text x="482" y="96" font-size="13" font-weight="700" fill="#1d4ed8">${escapeHtml(productLabel)} Section Spec</text>
           <line x1="482" y1="104" x2="698" y2="104" stroke="#e2e8f0" stroke-width="1" />
 
           <text x="482" y="126" fill="#475569">Clear Opening (H):</text>
           <text x="698" y="126" text-anchor="end" font-family="monospace" font-weight="700">${res.h} mm</text>
 
           <text x="482" y="150" fill="#475569">Static Hang Down:</text>
-          <text x="698" y="150" text-anchor="end" font-family="monospace" font-weight="700">100 mm</text>
+          <text x="698" y="150" text-anchor="end" font-family="monospace" font-weight="700">${hangDownMm} mm</text>
 
           <text x="482" y="174" fill="#475569">Dynamic Endplate:</text>
           <text x="698" y="174" text-anchor="end" font-family="monospace" font-weight="700">${epSize} &times; ${epSize} mm</text>
@@ -511,10 +549,10 @@
           <text x="482" y="198" fill="#475569">Overall Height:</text>
           <text x="698" y="198" text-anchor="end" font-family="monospace" font-weight="700" fill="#065f46">${res.overallHeightMm} mm</text>
 
-          <text x="482" y="222" fill="#475569">Guide Channel (+30mm):</text>
+          <text x="482" y="222" fill="#475569">Guide Channel (+${guideBellingMm}mm):</text>
           <text x="698" y="222" text-anchor="end" font-family="monospace" font-weight="700" fill="#1d4ed8">${guideCutMm} mm</text>
 
-          <text x="482" y="246" fill="#475569">Curtain (95mm Slats):</text>
+          <text x="482" y="246" fill="#475569">Curtain (${slatPitchMm}mm Slats):</text>
           <text x="698" y="246" text-anchor="end" font-family="monospace" font-weight="700">${res.slatQty} slats</text>
 
           <text x="482" y="270" fill="#475569">Finish:</text>
@@ -528,22 +566,26 @@
     const selectedCell = Evo.state.selectedCell;
     if (!selectedCell || !selectedCell.result || !selectedCell.result.valid) return;
     const res = selectedCell.result;
+    const isEvo75 = res.product === "evo75";
+    const productLabel = res.productLabel || (isEvo75 ? "Evo 75" : "Evo 95");
+    const hangDownMm = res.hangDownMm !== undefined ? res.hangDownMm : (isEvo75 ? 50 : 100);
+    const guideBellingMm = res.guideBellingMm !== undefined ? res.guideBellingMm : (isEvo75 ? 50 : 30);
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
-    const guideCutMm = (res.effectiveH || (res.h + 100)) + 30;
+    const guideCutMm = (res.effectiveH || (res.h + hangDownMm)) + guideBellingMm;
     Evo.state.activeModalType = "section";
 
     document.getElementById("planModalTitle").textContent =
-      `Section View — Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
+      `Section View — ${productLabel} • Clear Opening ${res.w} mm × ${res.h} mm (${res.finish.toUpperCase()} • ${motorLabel})`;
     const noteEl = document.getElementById("planModalFooterNote");
     if (noteEl) {
-      noteEl.innerHTML = "Section view (side profile) &bull; Clear Opening + 100mm Static Hang Down + Dynamic Endplate &bull; All dimensions in mm";
+      noteEl.innerHTML = `Section view (side profile) &bull; Clear Opening + ${hangDownMm}mm Static Hang Down + Dynamic Endplate &bull; All dimensions in mm`;
     }
     document.getElementById("planModalBody").innerHTML = `
       <div class="plan-dims-strip">
         <div class="plan-dim-badge">Clear Opening: <strong>${res.h} mm</strong></div>
-        <div class="plan-dim-badge">Hang Down: <strong>100 mm</strong></div>
+        <div class="plan-dim-badge">Hang Down: <strong>${hangDownMm} mm</strong></div>
         <div class="plan-dim-badge">End Plate: <strong>${res.endplateRes.size} mm</strong></div>
-        <div class="plan-dim-badge">Guide Cut (H+100+30): <strong>${guideCutMm} mm</strong></div>
+        <div class="plan-dim-badge">Guide Cut (H+${hangDownMm}+${guideBellingMm}): <strong>${guideCutMm} mm</strong></div>
         <div class="plan-dim-badge">Overall Height: <strong>${res.overallHeightMm} mm</strong></div>
       </div>
       ${Evo.buildSectionViewSVG(res)}

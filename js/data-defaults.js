@@ -9,15 +9,57 @@
   const GRID_HEIGHTS = [];
   for (let h = 2000; h <= 7000; h += 100) GRID_HEIGHTS.push(h);
 
+  const EVO75_BASE_SPEC = {
+    hangDownMm: 50,
+    guideBellingMm: 50,
+    guideWidthMm: 65,
+    angleThickMm: 3,
+    curtainOverhangMm: 80, // 40mm each side
+    slatPitchMm: 75,
+    guideStockM: 5.0,
+    windGuideStockM: 8.0,
+    bottomRailStockM: 8.0
+  };
+
+  Evo.PRODUCT_SPECS = {
+    evo95: {
+      id: "evo95",
+      label: "Evo 95",
+      hangDownMm: 100,
+      guideBellingMm: 30,
+      guideWidthMm: 83,
+      angleThickMm: 5,
+      curtainOverhangMm: 109, // 54.5mm each side
+      slatPitchMm: 95,
+      guideStockM: 8.0,
+      bottomRailStockM: 8.0
+    },
+    evo75_22g: Object.assign({
+      id: "evo75_22g",
+      label: "Evo 75-22G"
+    }, EVO75_BASE_SPEC),
+    evo75_20g: Object.assign({
+      id: "evo75_20g",
+      label: "Evo 75-20G"
+    }, EVO75_BASE_SPEC)
+  };
+
+  Evo.getProductSpec = function (productId) {
+    if (productId === "evo75_20g") return Evo.PRODUCT_SPECS.evo75_20g;
+    if (productId === "evo75_22g" || productId === "evo75") return Evo.PRODUCT_SPECS.evo75_22g;
+    return Evo.PRODUCT_SPECS.evo95;
+  };
+
   Evo.CONSTANTS = {
     MAX_WIDTH_MM: 7000,
     HANG_DOWN_MM: 100,
     GUIDE_BELLING_MM: 30,
     GUIDE_WIDTH_MM: 83,
     ANGLE_THICK_MM: 5,
-    CURTAIN_OVERHANG_MM: 127, // 63.5mm each side
+    CURTAIN_OVERHANG_MM: 109, // 54.5mm each side
     GALV_ANGLE_STOCK_M: 5.1,
     CHANNEL_80_STOCK_M: 8.0,
+    CHANNEL_65_STOCK_M: 5.0,
     REVEAL_ANGLE_STOCK_M: 8.0,
     GRID_WIDTHS: GRID_WIDTHS,
     GRID_HEIGHTS: GRID_HEIGHTS,
@@ -118,6 +160,12 @@
       halfBrakeCablePrice: 7.76,
       halfBrakeCableEnabled: true,
 
+      rdBrakeSwitchCode: "SD150B2",
+      rdBrakeSwitchDesc: "Switch number 130 (8 metre cable)",
+      rdBrakeSwitchPrice: 7.48,
+      rdBrakeSwitchEnabled: true,
+
+      // Somfy Motor Extra Components
       somfyMotorPlateCode: "MT129M1",
       somfyMotorPlateDesc: "CSI Somfy motor plate",
       somfyMotorPlatePrice: 1.76,
@@ -142,6 +190,59 @@
       somfyEndCapDesc: "end cap for motor LT50",
       somfyEndCapPrice: 0.39,
       somfyEndCapEnabled: true,
+      
+// Ellard 230Nm / 350Nm Motor Adaptor Sets & 158mm Wheels (by Axle)
+      
+      ellard230Axle4_16Code: "MT925M3",
+      ellard230Axle4_16Desc: 'Ellard Adaptor Set for 4" 16swg 230Nm',
+      ellard230Axle4_16Price: 7.89,
+      ellard230Axle4_16Enabled: true,
+
+      ellard230Axle4_10Code: "MT928M2",
+      ellard230Axle4_10Desc: 'Ellard Adaptor Set for 4" 10 swg 230Nm',
+      ellard230Axle4_10Price: 18.41,
+      ellard230Axle4_10Enabled: true,
+
+      ellard230Axle5_10Code: "MT926M3",
+      ellard230Axle5_10Desc: 'Ellard Adaptor Set for 5" 10swg 230Nm',
+      ellard230Axle5_10Price: 9.19,
+      ellard230Axle5_10Enabled: true,
+
+      ellard230Axle55Code: "MT928M1",
+      ellard230Axle55Desc: 'Ellard Adaptor Set 5.5" 6swg 230Nm',
+      ellard230Axle55Price: 10.68,
+      ellard230Axle55Enabled: true,
+
+      ellard230Axle66Code: "MT158D1",
+      ellard230Axle66Desc: '158mm Drive wheel (6 & 5/8" 6swg)',
+      ellard230Axle66Price: 130.00,
+      ellard230Axle66Enabled: true,
+
+      ellard350Axle4_16Code: "MT927M5",
+      ellard350Axle4_16Desc: 'Ellard Adaptor Set for 4" 16swg 350Nm',
+      ellard350Axle4_16Price: 17.87,
+      ellard350Axle4_16Enabled: true,
+
+      ellard350Axle4_10Code: "MT928M3",
+      ellard350Axle4_10Desc: 'Ell Adaptor Set for 4" 10 swg 300/350nM',
+      ellard350Axle4_10Price: 9.32,
+      ellard350Axle4_10Enabled: true,
+
+      ellard350Axle5_10Code: "MT927M3",
+      ellard350Axle5_10Desc: 'Ellard Adaptor Set for 5" 10swg 350Nm',
+      ellard350Axle5_10Price: 9.76,
+      ellard350Axle5_10Enabled: true,
+
+      ellard350Axle55Code: "MT927M4",
+      ellard350Axle55Desc: 'Ellard Adaptor Set for 5.5" 6swg 350Nm',
+      ellard350Axle55Price: 18.96,
+      ellard350Axle55Enabled: true,
+
+      ellard350Axle66Code: "MT158C1",
+      ellard350Axle66Desc: '158mm Crown wheel (6 & 5/8" 6swg)',
+      ellard350Axle66Price: 209.94,
+      ellard350Axle66Enabled: true,
+      
 
       m6NylockNutCode: "WI091WS",
       m6NylockNutDesc: "M6 nylock nut",
@@ -162,6 +263,107 @@
       plastisolLathDesc: "95mm WM Plastisol",
       plastisolLathPricePerM: 3.15,
       plastisolLathEnabled: true,
+
+      // Evo 75 Specific Components (22G & 20G)
+      evo75LathCode: "CS100S0",
+      evo75LathDesc: "75mm 0.7mm (22g) galv solid slat (m)",
+      evo75LathPricePerM: 51.25 / 66.56,
+      evo75LathEnabled: true,
+
+      evo75_20gLathCode: "CS190SO",
+      evo75_20gLathDesc: "75mm x 0.9mm (20g)",
+      evo75_20gLathPricePerM: 0.97,
+      evo75_20gLathEnabled: true,
+
+      evo75PlastisolLathCode: "CS100P0",
+      evo75PlastisolLathDesc: "75mm Plastisol solid slat (m)",
+      evo75PlastisolLathPricePerM: 51.25 / 66.56,
+      evo75PlastisolLathEnabled: true,
+
+      evo75BottomRailCode: "CS301S0",
+      evo75BottomRailDesc: "T-section bottom rail (1.6mm) 8m long",
+      evo75BottomRailPricePerM: 5.80 / 2.08,
+      evo75BottomRailEnabled: true,
+
+      evo75GuideCode: "CS502S4",
+      evo75GuideDesc: "65mm Standard Channel (5m)",
+      evo75GuidePricePerM: 7.56 / 2.10,
+      evo75GuideEnabled: true,
+
+      evo75WindGuideCode: "CS6-0S0",
+      evo75WindGuideDesc: "65mm wind channel (8m)",
+      evo75WindGuidePricePerM: 4.10,
+      evo75WindGuideEnabled: true,
+
+      evo75AngleCode: "CS402S4",
+      evo75AngleDesc: "75x50x3 galvanised angle (5.1m)",
+      evo75AnglePricePerM: 6.91 / 2.35,
+      evo75AngleEnabled: true,
+
+      evo75ChannelStopCode: "CS150S1",
+      evo75ChannelStopDesc: "110mm Stop for Commercial Guide (Welded)",
+      evo75ChannelStopPrice: 0.17,
+      evo75ChannelStopEnabled: true,
+
+      evo75EndlockCode: "CS200NM",
+      evo75EndlockDesc: "75mm Plastic Endlocks (Pair) - Non P/Coa",
+      evo75EndlockPrice: 0.22,
+      evo75EndlockEnabled: true,
+
+      evo75CastEndlockCode: "CS21010",
+      evo75CastEndlockDesc: "75mm cast end lock (pair)",
+      evo75CastEndlockPrice: 0.76,
+      evo75CastEndlockEnabled: true,
+
+      evo75WindEndlockCode: "CS24010",
+      evo75WindEndlockDesc: "Cast wind end lock",
+      evo75WindEndlockPrice: 1.80,
+      evo75WindEndlockEnabled: true,
+
+      evo75EndlockRivetCode: "WI148WS",
+      evo75EndlockRivetDesc: "4.8 x 16 x 16 Steel Rivets",
+      evo75EndlockRivetPrice: 0.04,
+      evo75EndlockRivetEnabled: true,
+
+      evo75AxleStripCode: "CS600A0",
+      evo75AxleStripDesc: "20swg axle attachment strips 400mm",
+      evo75AxleStripPrice: 0.37,
+      evo75AxleStripEnabled: true,
+
+      evo75AxleBoltCode: "WI171WS",
+      evo75AxleBoltDesc: "M8 x 10 Skt Button Head Screws ZP",
+      evo75AxleBoltPrice: 0.03,
+      evo75AxleBoltEnabled: true,
+
+      evo75PackagingCode: "CS000PK",
+      evo75PackagingDesc: "Steel Packaging (Evo 75)",
+      evo75PackagingPrice: 7.93,
+      evo75PackagingEnabled: true,
+
+      evo75ChannelNutCode: "WI092WS",
+      evo75ChannelNutDesc: "M8 nylock nut",
+      evo75ChannelNutPrice: 0.01,
+      evo75ChannelNutEnabled: true,
+
+      evo75FlangeNutCode: "WI263WS",
+      evo75FlangeNutDesc: "M8 Serrated Flange Nut Grade 8.8 pitch",
+      evo75FlangeNutPrice: 0.02,
+      evo75FlangeNutEnabled: true,
+
+      evo75FitFlyerCode: "MK250F0",
+      evo75FitFlyerDesc: "SeceuroDoor EVO QR Flyer (Fitting)",
+      evo75FitFlyerPrice: 0.08,
+      evo75FitFlyerEnabled: true,
+
+      evo75OmFlyerCode: "MK251F0",
+      evo75OmFlyerDesc: "EVO QR Flyer O&M Instructions",
+      evo75OmFlyerPrice: 0.08,
+      evo75OmFlyerEnabled: true,
+
+      evo75GripBagCode: "PK022P0",
+      evo75GripBagDesc: 'Grip Seal Bags 6" x 9"',
+      evo75GripBagPrice: 0.01,
+      evo75GripBagEnabled: true,
 
       pcCurtainCode: "PC-CURTAIN",
       pcCurtainDesc: "Powder Coating — Curtain (per m²)",
@@ -243,12 +445,47 @@
         r.ruleKey = Evo.assignRuleKey(r);
       });
     }
-    if (!data.chartsByFinish) {
-      data.chartsByFinish = { galv: null, plastisol: null };
+
+    if (!data.chartsByProduct) {
+      data.chartsByProduct = {
+        evo95: { galv: null, plastisol: null },
+        evo75_22g: { galv: null, plastisol: null },
+        evo75_20g: { galv: null, plastisol: null }
+      };
     }
-    if (!Array.isArray(data.endplateRanges)) {
-      data.endplateRanges = [];
+    if (!data.chartsByProduct.evo95) data.chartsByProduct.evo95 = { galv: null, plastisol: null };
+    if (!data.chartsByProduct.evo75_22g) {
+      data.chartsByProduct.evo75_22g = data.chartsByProduct.evo75 || { galv: null, plastisol: null };
     }
+    if (!data.chartsByProduct.evo75_20g) data.chartsByProduct.evo75_20g = { galv: null, plastisol: null };
+
+    if (data.chartsByFinish) {
+      if (data.chartsByFinish.galv && !data.chartsByProduct.evo95.galv) {
+        data.chartsByProduct.evo95.galv = data.chartsByFinish.galv;
+      }
+      if (data.chartsByFinish.plastisol && !data.chartsByProduct.evo95.plastisol) {
+        data.chartsByProduct.evo95.plastisol = data.chartsByFinish.plastisol;
+      }
+    }
+    data.chartsByFinish = data.chartsByProduct.evo95;
+
+    if (!data.endplateRangesByProduct) {
+      data.endplateRangesByProduct = {
+        evo95: Array.isArray(data.endplateRanges) ? data.endplateRanges : [],
+        evo75: []
+      };
+    }
+    if (!Array.isArray(data.endplateRangesByProduct.evo95)) {
+      data.endplateRangesByProduct.evo95 = [];
+    }
+    if (!Array.isArray(data.endplateRangesByProduct.evo75)) {
+      data.endplateRangesByProduct.evo75 = [];
+    }
+    if (Array.isArray(data.endplateRanges) && data.endplateRanges.length && !data.endplateRangesByProduct.evo95.length) {
+      data.endplateRangesByProduct.evo95 = data.endplateRanges;
+    }
+    data.endplateRanges = data.endplateRangesByProduct.evo95;
+
     if (!Array.isArray(data.preservedSheets)) {
       data.preservedSheets = [];
     }
@@ -291,8 +528,12 @@
         { code: "SD141B4+SD141B0", axleSize: '5.5" 6swg', shaftToSuit: "SD141B4+SD141B0", desc: 'SB Shaft (5.5" 6swg / 30c)', price: 15.50, driveshaft: "30c", enabled: true }
       ],
       sbBaseShaft: { code: "SD141B0", desc: "Shaft for 1/2 RD", price: 9.82, enabled: true },
-      // Populated dynamically from the "95mm Endplate lookup" Excel tab
+      // Populated dynamically from the "End Plate Lookup" Excel tab
       endplateRanges: [],
+      endplateRangesByProduct: {
+        evo95: [],
+        evo75: []
+      },
       endplatePrices: {
         flat: {
           300: { code: "BX930S0", desc: "300mm flat endplate", thickness: 3, price: 9.45, enabled: true },
@@ -313,7 +554,12 @@
           450: { code: "CS573S0", desc: "60mm x 440mm x 48mm U-channel", lenMm: 440, price: 16.07, enabled: true }
         }
       },
-      // Populated dynamically from the "glav" & "platisol" Excel tabs
+      // Populated dynamically from the "95-Galv", "95-Plastasol", "75-22G", "75-20G" Excel tabs
+      chartsByProduct: {
+        evo95: { galv: null, plastisol: null },
+        evo75_22g: { galv: null, plastisol: null },
+        evo75_20g: { galv: null, plastisol: null }
+      },
       chartsByFinish: {
         galv: null,
         plastisol: null

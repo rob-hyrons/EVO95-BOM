@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Securodoor Evo 95 BOM Cost &amp; Pricing Matrix</title>
+  <title>Securodoor Evo 95 / Evo 75 BOM Cost &amp; Pricing Matrix</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
@@ -13,7 +13,7 @@
     <div class="auth-brand">
       <div class="brand-icon">RS</div>
       <div>
-        <h2 id="authTitle">Securodoor Evo 95 BOM</h2>
+        <h2 id="authTitle">Securodoor Evo BOM</h2>
         <p>Enter password to access pricing &amp; matrix</p>
       </div>
     </div>
@@ -31,7 +31,7 @@
     <div class="brand">
       <div class="brand-icon">RS</div>
       <div>
-        <h1>Securodoor Evo 95 BOM Cost &amp; Pricing Matrix</h1>
+        <h1>Securodoor Evo 95 / Evo 75 BOM Cost &amp; Pricing Matrix</h1>
       </div>
     </div>
     <div class="header-actions">
@@ -47,11 +47,23 @@
         <button type="button" class="btn btn-dark btn-zoom" id="zoomInBtn" title="Zoom In (+10%)">+</button>
         <button type="button" class="btn btn-dark" id="fitPageBtn">&#9974; Fit to Page</button>
       </div>
+      <button type="button" class="btn btn-teal" id="comparePricesBtn" title="Compare Evo 95, Evo 75-22G &amp; Evo 75-20G (NRG &amp; Somfy)">&#9878; Compare Prices</button>
       <button class="btn btn-dark" id="exportGridBtn">&#8681; Export Grid CSV</button>
     </div>
   </header>
 
   <div class="toolbar">
+    <div class="control-group" title="Select Shutter Product (Evo 95, Evo 75-22G, or Evo 75-20G)">
+      <label for="productType">Product:</label>
+      <select id="productType">
+        <option value="evo95" selected>Evo 95</option>
+        <option value="evo75_22g">Evo 75-22G</option>
+        <option value="evo75_20g">Evo 75-20G</option>
+      </select>
+    </div>
+
+    <div class="divider"></div>
+
     <div class="control-group">
       <label>Display:</label>
       <div class="segmented" id="priceViewToggle">
@@ -79,7 +91,7 @@
 
     <div class="divider"></div>
 
-    <div class="control-group" title="Switch chart lookup between GALV (glav tab) and PLASTISOL (platisol tab)">
+    <div class="control-group" title="Switch chart lookup between GALV (95-Galv / 75-22G / 75-20G) and PLASTISOL (95-Plastasol)">
       <label>Finish:</label>
       <label class="checkbox-label">
         <input type="checkbox" id="finishGalv" checked />
@@ -117,7 +129,7 @@
       Right-Hand Reveal
     </label>
 
-    <label class="checkbox-label" title="Wireless Safety Edge: Replaces CS100RR weather seal with BS760B0, CS917S1 (bottom slat length), EC460I0, EC751O0 &amp; MT162M1 (also applies in Curtain Only)">
+    <label class="checkbox-label" title="Wireless Safety Edge: Replaces bottom rubber seal with BS760B0, CS917S1 (bottom rail length), EC460I0, EC751O0 &amp; MT162M1">
       <input type="checkbox" id="wirelessSafetyEdge" />
       Wireless Safety Edge
     </label>
@@ -145,7 +157,7 @@
       <label for="customW" style="font-size:11px;font-weight:600;">W:</label>
       <input type="number" id="customW" value="2500" min="1000" max="7000" step="10" style="width:68px;" />
       <label for="customH" style="font-size:11px;font-weight:600;">H:</label>
-      <input type="number" id="customH" value="2500" min="1000" max="4750" step="10" style="width:68px;" />
+      <input type="number" id="customH" value="2500" min="1000" max="5000" step="10" style="width:68px;" />
       <button type="button" class="btn btn-primary" id="calcCustomBtn" style="padding:3px 9px;">View BOM</button>
     </div>
 
@@ -168,7 +180,7 @@
         <div class="lookup-topbar">
           <div class="info">
             <strong>Editable Pricing &amp; Lookup Tables</strong>
-            Untick any part to disable it if no longer available, edit Stock Codes, Descriptions, or Prices directly, or export to XLSX (preserving your <code>glav</code>, <code>platisol</code>, and <code>95mm Endplate lookup</code> tabs) for bulk editing and re-import.
+            Untick any part to disable it if no longer available, edit Stock Codes, Descriptions, or Prices directly, or export to XLSX (preserving your <code>95-Galv</code>, <code>95-Plastasol</code>, <code>75-22G</code>, <code>75-20G</code>, and <code>End Plate Lookup</code> tabs) for bulk editing and re-import.
           </div>
           <div class="actions">
             <span class="unsaved-pill" id="unsavedPill">Unsaved price changes</span>
@@ -180,7 +192,7 @@
           </div>
         </div>
 
-        <div class="card"><h3>Endplate Height Lookup (<code>95mm Endplate lookup</code>) <span class="sub">Loaded dynamically from Column A &amp; Column C of Excel (checked against H + 100mm hang down)</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
+        <div class="card"><h3>Endplate Height Lookup (<code>End Plate Lookup</code>) <span class="sub">Loaded dynamically from Excel (Col A = Size, Col B = Evo 95 Clear Opening, Col C = Evo 75 Clear Opening)</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
         <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (&pound;)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
         <div class="card"><h3>Motor Lookup Table (<code>Motors</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="motorInspectTable"></table></div>
         <div class="card"><h3>Safety Brake &amp; Shaft Lookup (<code>SafetyB</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="sbInspectTable"></table></div>
@@ -192,7 +204,7 @@
     <div class="view-panel" id="formulasPanel">
       <div class="inspector">
         <div class="card">
-          <h3>95mm Industrial Manufacturing Time &amp; Cost Formulas <span class="sub">Slats = &lceil;(H + 100 + Endplate) / 94&rceil; &bull; Cost = (Time_min / 60) &times; Hourly Rate</span></h3>
+          <h3>Evo 95 / Evo 75 Manufacturing Time &amp; Cost Formulas <span class="sub">Evo 95 Slats = &lceil;(H + 100 + Endplate) / 95&rceil; &bull; Evo 75 Slats = &lceil;(H + 50 + Endplate) / 75&rceil; &bull; Cost = (Time_min / 60) &times; Hourly Rate</span></h3>
           <table class="data-table">
             <thead>
               <tr>
@@ -206,9 +218,9 @@
               <tr>
                 <td>Curtain Assembly</td>
                 <td>
-                  <strong>95mm Industrial (Galv / Plastisol):</strong><br>
+                  <strong>Galv / Plastisol:</strong><br>
                   <span class="formula-box">(Slats * 1.1875) + 42</span><br>
-                  <strong>95mm Industrial (Powder Coated):</strong><br>
+                  <strong>Powder Coated:</strong><br>
                   <span class="formula-box">(Slats * 1.9375) + 42</span><br>
                 </td>
               </tr>
@@ -223,7 +235,7 @@
                 </td>
               </tr>
               <tr><td>Packing Card</td><td><span class="formula-box">10 min</span></td></tr>
-              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Guide_Height_m * 7) + 37</span> <span style="color:var(--text-muted);font-size:11px;">(Guide Height = Opening H + 100mm hang down)</span></td></tr>
+              <tr><td>Guide Manufacturing</td><td><span class="formula-box">(Guide_Height_m * 7) + 37</span> <span style="color:var(--text-muted);font-size:11px;">(Guide Height = Opening H + Hang Down: 100mm Evo 95 / 50mm Evo 75)</span></td></tr>
               <tr><td>Packing Accessories</td><td><span class="formula-box">38 min</span></td></tr>
               <tr><td>Dispatch &amp; Load</td><td><span class="formula-box">26 min</span></td></tr>
             </tbody>
@@ -272,13 +284,14 @@
 <div id="tooltip"></div>
 <div class="drop-overlay" id="dropOverlay">Drop Excel (.xlsx / .xls) workbook to load tables &amp; recalculate</div>
 
-  <div id="printSheet" class="print-sheet" aria-hidden="true"></div>
-  
-<script src="js/utils.js"></script>
-<script src="js/data-defaults.js"></script>
-<script src="js/bom-engine.js"></script>
-<script src="js/excel-io.js"></script>
-<script src="js/plan-view.js"></script>
-<script src="js/ui.js"></script>
+<div id="printSheet" class="print-sheet" aria-hidden="true"></div>
+
+<script src="js/utils.js?v=7"></script>
+<script src="js/data-defaults.js?v=7"></script>
+<script src="js/bom-engine.js?v=7"></script>
+<script src="js/excel-io.js?v=7"></script>
+<script src="js/plan-view.js?v=7"></script>
+<script src="js/ui.js?v=7"></script>
+  <script src="js/price-compare.js?v=7"></script>
 </body>
 </html>

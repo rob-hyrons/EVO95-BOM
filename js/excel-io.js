@@ -46,8 +46,9 @@
         continue;
       }
 
+      const colBIsNum = !isNaN(parseInt(colBStr, 10)) && /^\d+$/.test(colBStr);
       const looksLikeHeightHeader = colBL.includes("height") ||
-        (colBL === "" && typeof r[2] === "number" && r[2] >= 500 && typeof r[3] === "number" && r[3] >= 500);
+        (!colBIsNum && typeof r[2] === "number" && r[2] >= 500 && typeof r[3] === "number" && r[3] >= 500);
 
       if (looksLikeHeightHeader) {
         const wList = [];
@@ -146,18 +147,21 @@
     return datasets;
   }
 
-  function parseEndplateLookupSheet(ws, next) {
+  function parseEndplateLookupSheet(ws, next, sheetName) {
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-    const rangesMap = {};
+    const ranges95Map = {};
+    const ranges75Map = {};
     const flat = {};
     const folded = {};
     const uChannel = {};
 
-    const addRangeVal = (sz, clearH) => {
-      if (!rangesMap[sz]) rangesMap[sz] = { size: sz, minClear: clearH, maxClear: clearH };
-      rangesMap[sz].minClear = Math.min(rangesMap[sz].minClear, clearH);
-      rangesMap[sz].maxClear = Math.max(rangesMap[sz].maxClear, clearH);
+    const addRangeVal = (map, sz, clearH) => {
+      if (!map[sz]) map[sz] = { size: sz, minClear: clearH, maxClear: clearH };
+      map[sz].minClear = Math.min(map[sz].minClear, clearH);
+      map[sz].maxClear = Math.max(map[sz].maxClear, clearH);
     };
+
+    const isLegacy95Sheet = norm(sheetName || "").startsWith("95mm");
 
     for (const r of aoa) {
       if (!r || !r.length) continue;
@@ -168,13 +172,23 @@
       const n1 = parseInt(r[1], 10);
       const n2 = parseInt(r[2], 10);
 
-      // Col A = Endplate Size (200..1200), Col B = Overall Height, Col C = Clear Opening Height
-      // Always use Column C (Clear Opening) when present!
-      if (!isNaN(n0) && n0 >= 200 && n0 <= 1200 && !isNaN(n2) && n2 >= 500) {
-        addRangeVal(n0, n2);
-      } else if (!isNaN(n0) && n0 >= 200 && n0 <= 1200 && isNaN(n2) && !isNaN(n1) && n1 >= 500) {
-        // Fallback only if Col C is blank in a 2-column table
-        addRangeVal(n0, n1);
+      if (!isNaN(n0) && n0 >= 200 && n0 <= 1200) {
+        if (isLegacy95Sheet) {
+          // Legacy "95mm Endplate lookup": Col C (or Col B fallback) = Evo 95 Clear Opening
+          if (!isNaN(n2) && n2 >= 500) {
+            addRangeVal(ranges95Map, n0, n2);
+          } else if (!isNaN(n1) && n1 >= 500) {
+            addRangeVal(ranges95Map, n0, n1);
+          }
+        } else {
+          // "End Plate Lookup": Col A = Size, Col B = Evo 95 Clear Opening, Col C = Evo 75 Clear Opening
+          if (!isNaN(n1) && n1 >= 500) {
+            addRangeVal(ranges95Map, n0, n1);
+          }
+          if (!isNaN(n2) && n2 >= 500) {
+            addRangeVal(ranges75Map, n0, n2);
+          }
+        }
       }
 
       // Optional price rows on the same sheet
@@ -199,8 +213,19 @@
       }
     }
 
-    const rangeList = Object.values(rangesMap).sort((a, b) => a.size - b.size);
-    if (rangeList.length) next.endplateRanges = rangeList;
+    if (!next.endplateRangesByProduct) {
+      next.endplateRangesByProduct = { evo95: [], evo75: [] };
+    }
+
+    const list95 = Object.values(ranges95Map).sort((a, b) => a.size - b.size);
+    const list75 = Object.values(ranges75Map).sort((a, b) => a.size - b.size);
+    if (list95.length) {
+      next.endplateRangesByProduct.evo95 = list95;
+      next.endplateRanges = list95;
+    }
+    if (list75.length) {
+      next.endplateRangesByProduct.evo75 = list75;
+    }
     if (Object.keys(flat).length) next.endplatePrices.flat = Object.assign(next.endplatePrices.flat || {}, flat);
     if (Object.keys(folded).length) next.endplatePrices.folded = Object.assign(next.endplatePrices.folded || {}, folded);
     if (Object.keys(uChannel).length) next.endplatePrices.uChannel = Object.assign(next.endplatePrices.uChannel || {}, uChannel);
@@ -378,7 +403,7 @@
         } else if (colC && colE > 0 && colF) {
           shafts.push({ code: colD || colA, axleSize: colC, shaftToSuit: colD || colA, desc: `SB Shaft (${colC} / ${colF})`, price: colE, driveshaft: colF, enabled: true });
         } else if (colA && norm(colB).includes("shaft") && num(r[3]) > 0) {
-          baseShaft = { code: colA, desc: String(colB), price: num(r[3]), enabled: true };
+          baseShaft = { code: colA, desc: String(r[2] || colB), price: num(r[3]), enabled: true };
         }
       }
       if (sbs.length) next.safetyBrakes = sbs;
@@ -422,10 +447,10 @@
       }
     }
 
-    // 5. Endplate Height Lookup tab ("95mm Endplate lookup" or "Endplate")
-    const epLookupEntry = findSheetEntry(wb, ["95mm endplate lookup", "endplate", "endplate lookup"]);
+    // 5. Endplate Height Lookup tab ("End Plate Lookup" or legacy "95mm Endplate lookup")
+    const epLookupEntry = findSheetEntry(wb, ["end plate lookup", "endplate lookup", "95mm endplate lookup", "endplate"]);
     if (epLookupEntry) {
-      parseEndplateLookupSheet(epLookupEntry.sheet, next);
+      parseEndplateLookupSheet(epLookupEntry.sheet, next, epLookupEntry.name);
       next.preservedSheets.push({
         name: epLookupEntry.name,
         aoa: XLSX.utils.sheet_to_json(epLookupEntry.sheet, { header: 1, defval: "" })
@@ -461,38 +486,52 @@
       }
     }
 
-    // 7. GALV ("glav" / "galv") & PLASTISOL ("platisol" / "plastisol") Chart Tabs
+    // 7. Product Chart Tabs:
+    //    Evo 95:     "95-Galv" & "95-Plastasol" / "95-Plastisol" (plus legacy "glav"/"platisol"/"Charts")
+    //    Evo 75-22G: "75-22G" (plus fallback "75-Galv")
+    //    Evo 75-20G: "75-20G"
     const hasChartRows = ds => (ds.nrgMotor && ds.nrgMotor.rows.length) || (ds.somfyMotor && ds.somfyMotor.rows.length);
 
-    const galvEntry = findSheetEntry(wb, ["glav", "galv", "galvanised", "galvanized"]);
-    if (galvEntry) {
-      const ds = parseChartSheet(galvEntry.sheet);
-      if (hasChartRows(ds)) next.chartsByFinish.galv = ds;
-      next.preservedSheets.push({
-        name: galvEntry.name,
-        aoa: XLSX.utils.sheet_to_json(galvEntry.sheet, { header: 1, defval: "" })
-      });
+    const galv95Entry = findSheetEntry(wb, ["95-galv", "95-glav", "95 galv", "glav", "galv", "galvanised", "galvanized"]);
+    const plas95Entry = findSheetEntry(wb, ["95-plastasol", "95-plastisol", "95-platisol", "95 plastasol", "95 plastisol", "platisol", "plastisol", "plastasol"]);
+    const galv75_22Entry = findSheetEntry(wb, ["75-22g", "75 22g", "75-22g-galv", "75-galv", "75-glav", "75 galv"]);
+    const galv75_20Entry = findSheetEntry(wb, ["75-20g", "75 20g", "75-20g-galv"]);
+    const plas75_22Entry = findSheetEntry(wb, ["75-22g-plastasol", "75-22g-plastisol", "75-plastasol", "75-plastisol", "75-platisol"]);
+    const plas75_20Entry = findSheetEntry(wb, ["75-20g-plastasol", "75-20g-plastisol"]);
+    const legacyChartsEntry = (!galv95Entry && wb.Sheets["Charts"]) ? { name: "Charts", sheet: wb.Sheets["Charts"] } : null;
+
+    if (galv95Entry || plas95Entry || galv75_22Entry || galv75_20Entry || plas75_22Entry || plas75_20Entry || legacyChartsEntry) {
+      next.chartsByProduct = {
+        evo95: { galv: null, plastisol: null },
+        evo75_22g: { galv: null, plastisol: null },
+        evo75_20g: { galv: null, plastisol: null }
+      };
+    } else if (!next.chartsByProduct) {
+      next.chartsByProduct = {
+        evo95: { galv: null, plastisol: null },
+        evo75_22g: { galv: null, plastisol: null },
+        evo75_20g: { galv: null, plastisol: null }
+      };
     }
 
-    const plastisolEntry = findSheetEntry(wb, ["platisol", "plastisol"]);
-    if (plastisolEntry) {
-      const ds = parseChartSheet(plastisolEntry.sheet);
-      if (hasChartRows(ds)) next.chartsByFinish.plastisol = ds;
+    const applyChartEntry = (entry, targetObj, finishKey) => {
+      if (!entry) return;
+      const ds = parseChartSheet(entry.sheet);
+      if (hasChartRows(ds)) targetObj[finishKey] = ds;
       next.preservedSheets.push({
-        name: plastisolEntry.name,
-        aoa: XLSX.utils.sheet_to_json(plastisolEntry.sheet, { header: 1, defval: "" })
+        name: entry.name,
+        aoa: XLSX.utils.sheet_to_json(entry.sheet, { header: 1, defval: "" })
       });
-    }
+    };
 
-    // Fallback: legacy "Charts" sheet if neither glav/galv nor platisol/plastisol was present
-    if (!galvEntry && wb.Sheets["Charts"]) {
-      const ds = parseChartSheet(wb.Sheets["Charts"]);
-      if (hasChartRows(ds)) next.chartsByFinish.galv = ds;
-      next.preservedSheets.push({
-        name: "Charts",
-        aoa: XLSX.utils.sheet_to_json(wb.Sheets["Charts"], { header: 1, defval: "" })
-      });
-    }
+    applyChartEntry(galv95Entry || legacyChartsEntry, next.chartsByProduct.evo95, "galv");
+    applyChartEntry(plas95Entry, next.chartsByProduct.evo95, "plastisol");
+    applyChartEntry(galv75_22Entry, next.chartsByProduct.evo75_22g, "galv");
+    applyChartEntry(plas75_22Entry, next.chartsByProduct.evo75_22g, "plastisol");
+    applyChartEntry(galv75_20Entry, next.chartsByProduct.evo75_20g, "galv");
+    applyChartEntry(plas75_20Entry, next.chartsByProduct.evo75_20g, "plastisol");
+
+    next.chartsByFinish = next.chartsByProduct.evo95;
 
     // 8. Components sheet (apply after BOM parsing)
     if (wb.Sheets["Components"]) {

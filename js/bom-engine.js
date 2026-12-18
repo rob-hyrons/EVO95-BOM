@@ -23,6 +23,46 @@
     return axleSize;
   }
 
+  function normalizeProductId(p) {
+    if (p === "evo75_20g") return "evo75_20g";
+    if (p === "evo75_22g" || p === "evo75") return "evo75_22g";
+    return "evo95";
+  }
+
+  function getProductId(opts) {
+    return normalizeProductId(opts && opts.product);
+  }
+
+  function isEvo75Product(p) {
+    return p === "evo75_22g" || p === "evo75_20g" || p === "evo75";
+  }
+
+  function getProductCharts(product, finish) {
+    const appData = Evo.state.appData;
+    const p = normalizeProductId(product);
+    const byProd = appData.chartsByProduct && appData.chartsByProduct[p];
+    if (byProd && byProd[finish]) return byProd[finish];
+    if (p === "evo75_22g" && appData.chartsByProduct && appData.chartsByProduct.evo75 && appData.chartsByProduct.evo75[finish]) {
+      return appData.chartsByProduct.evo75[finish];
+    }
+    if (p === "evo95" && appData.chartsByFinish && appData.chartsByFinish[finish]) {
+      return appData.chartsByFinish[finish];
+    }
+    return null;
+  }
+
+  function getProductEndplateRanges(product) {
+    const appData = Evo.state.appData;
+    const p = normalizeProductId(product);
+    const key = isEvo75Product(p) ? "evo75" : "evo95";
+    const byProd = appData.endplateRangesByProduct && appData.endplateRangesByProduct[key];
+    if (Array.isArray(byProd) && byProd.length) return byProd;
+    if (key === "evo95" && Array.isArray(appData.endplateRanges) && appData.endplateRanges.length) {
+      return appData.endplateRanges;
+    }
+    return [];
+  }
+
   function getMotorDataset(charts, motorType) {
     if (!charts) return null;
     if (motorType === "somfy") {
@@ -214,8 +254,7 @@
     };
   }
 
-  function resolveEndplates(clearOpeningH, motorObj, motorNameRaw, sbNameRaw, opts) {
-    const ranges = Evo.state.appData.endplateRanges;
+  function resolveEndplates(clearOpeningH, motorObj, motorNameRaw, sbNameRaw, opts, ranges) {
     if (!ranges || !ranges.length) return null;
 
     const sortedRanges = ranges.slice().sort((a, b) => a.maxClear - b.maxClear || a.size - b.size);
@@ -252,9 +291,9 @@
     return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
   }
 
-  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated) {
+  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated, spec) {
     const wM = w / 1000;
-    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
+    const hangDown = spec ? spec.hangDownMm : (C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100);
     const guideHeightM = (h + hangDown) / 1000;
     const axleMode = opts.axleOnlyMode || "none";
     const isCurtainOnly = axleMode === "curtain_only";
@@ -283,7 +322,7 @@
     if (sbSurcharge) axleFormula += " + 16 (SB)";
     if (axleSizeSurcharge) axleFormula += ' + 21 (5.5" Axle)';
 
-    // Guide Manufacturing: (Guide_Height_m * 7) + 37 (Guide Height = Opening H + 100mm)
+    // Guide Manufacturing: (Guide_Height_m * 7) + 37 (Guide Height = Opening H + Hang Down)
     const guideTime = (guideHeightM * 7) + 37;
     const guideFormula = `(${guideHeightM.toFixed(2)}m * 7) + 37`;
 
@@ -320,8 +359,8 @@
     };
   }
 
-  Evo.getMainGridHeights = function () {
-    const ranges = Evo.state.appData.endplateRanges;
+  Evo.getMainGridHeights = function (product) {
+    const ranges = getProductEndplateRanges(product || "evo95");
     if (!ranges || !ranges.length) return [];
     const maxClear = Math.max.apply(null, ranges.map(r => r.maxClear));
     const maxOpeningH = maxClear;
@@ -335,13 +374,13 @@
     return heights;
   };
 
-  Evo.getCustomBounds = function (finish, motorType) {
-    const appData = Evo.state.appData;
-    const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
+  Evo.getCustomBounds = function (finish, motorType, product) {
+    const p = normalizeProductId(product);
+    const charts = getProductCharts(p, finish);
     const motorDs = getMotorDataset(charts, motorType || "nrg");
     const axleDs = charts && charts.axle;
     const sbDs = charts && charts.sb;
-    const ranges = appData.endplateRanges || [];
+    const ranges = getProductEndplateRanges(p);
 
     const maxAllowedW = C.MAX_WIDTH_MM || 7000;
 
@@ -408,41 +447,54 @@
     return (r.qty || 1) * (r.cost || 0);
   };
 
-  Evo.hasChartDataForFinish = function (finish, motorType) {
-    const appData = Evo.state.appData;
-    const charts = appData.chartsByFinish && appData.chartsByFinish[finish];
+  Evo.hasChartDataForFinish = function (finish, motorType, product) {
+    const p = normalizeProductId(product);
+    const charts = getProductCharts(p, finish);
     const motorDs = getMotorDataset(charts, motorType || "nrg");
-    return !!(motorDs && motorDs.rows.length && appData.endplateRanges && appData.endplateRanges.length);
+    const ranges = getProductEndplateRanges(p);
+    return !!(motorDs && motorDs.rows.length && ranges && ranges.length);
   };
 
   Evo.hasAnyChartData = function () {
-    return Evo.hasChartDataForFinish("galv", "nrg")
-      || Evo.hasChartDataForFinish("galv", "somfy")
-      || Evo.hasChartDataForFinish("plastisol", "nrg")
-      || Evo.hasChartDataForFinish("plastisol", "somfy");
+    const prods = ["evo95", "evo75_22g", "evo75_20g"];
+    for (const p of prods) {
+      if (Evo.hasChartDataForFinish("galv", "nrg", p) ||
+          Evo.hasChartDataForFinish("galv", "somfy", p) ||
+          Evo.hasChartDataForFinish("plastisol", "nrg", p) ||
+          Evo.hasChartDataForFinish("plastisol", "somfy", p)) {
+        return true;
+      }
+    }
+    return false;
   };
 
   Evo.calculateBOM = function (w, h, opts) {
     const appData = Evo.state.appData;
+    const product = getProductId(opts);
+    const isEvo75 = isEvo75Product(product);
+    const isEvo75_20G = product === "evo75_20g";
+    const spec = Evo.getProductSpec(product);
+
     const finish = opts.finish === "plastisol" ? "plastisol" : "galv";
     const isPowderCoated = !!(opts.powderCoated && finish === "galv");
     const motorType = opts.motorType === "somfy" ? "somfy" : "nrg";
     const maxAllowedW = C.MAX_WIDTH_MM || 7000;
-    const hangDown = C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100;
-    const guideBelling = C.GUIDE_BELLING_MM !== undefined ? C.GUIDE_BELLING_MM : 30;
+    const hangDown = spec.hangDownMm;
+    const guideBelling = spec.guideBellingMm;
     const effectiveH = h + hangDown;
 
-    const charts = appData.chartsByFinish ? appData.chartsByFinish[finish] : null;
+    const charts = getProductCharts(product, finish);
     const motorDs = getMotorDataset(charts, motorType);
+    const epRanges = getProductEndplateRanges(product);
 
     if (!motorDs) {
-      return { valid: false, reason: "missing_chart", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
+      return { valid: false, reason: "missing_chart", product, finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
     }
-    if (!appData.endplateRanges || !appData.endplateRanges.length) {
-      return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
+    if (!epRanges || !epRanges.length) {
+      return { valid: false, reason: "missing_endplates", product, finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "" };
     }
     if (w > maxAllowedW) {
-      return { valid: false, reason: "out_of_capacity", finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "---" };
+      return { valid: false, reason: "out_of_capacity", product, finish, motorType, w, h, motorName: "---", sbName: "-", axleSize: "---" };
     }
 
     const motorNameRaw = lookupChartValue(motorDs, w, h);
@@ -454,7 +506,7 @@
       return {
         valid: false,
         reason: "out_of_capacity",
-        finish, motorType, w, h,
+        product, finish, motorType, w, h,
         motorName: motorNameRaw || "---",
         sbName: sbNameRaw || "-",
         axleSize: axleSizeRaw || "---"
@@ -469,9 +521,9 @@
     ) || null;
     const headOffsetMm = motorObj ? motorObj.headOffset : (rawMotorObj ? rawMotorObj.headOffset : 0);
 
-    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts);
+    const endplateRes = resolveEndplates(h, motorObj, motorNameRaw, sbNameRaw, opts, epRanges);
     if (!endplateRes) {
-      return { valid: false, reason: "missing_endplates", finish, motorType, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
+      return { valid: false, reason: "missing_endplates", product, finish, motorType, w, h, motorName: motorNameRaw, sbName: sbNameRaw, axleSize: axleSizeRaw };
     }
     if (endplateRes.outOfRange) {
       return {
@@ -479,7 +531,7 @@
         reason: "exceeds_endplate_height",
         minClear: Math.max(1000, endplateRes.minClear),
         maxClear: endplateRes.maxClear,
-        finish, motorType, w, h,
+        product, finish, motorType, w, h,
         motorName: motorNameRaw,
         sbName: sbNameRaw,
         axleSize: axleSizeRaw
@@ -493,8 +545,8 @@
     const includeEndplates = !isCurtainOnly && axleMode !== "no_ep";
     const includeSafetyBrake = !isCurtainOnly && axleMode !== "no_sb";
 
-    const backOfGuidesMm = w + 2 * C.GUIDE_WIDTH_MM;
-    const backOfAnglesMm = backOfGuidesMm + 2 * C.ANGLE_THICK_MM;
+    const backOfGuidesMm = w + 2 * spec.guideWidthMm;
+    const backOfAnglesMm = backOfGuidesMm + 2 * spec.angleThickMm;
     const sbRes = resolveSafetyBrake(sbNameRaw, axleSizeRaw);
 
     const has4InchBarrel = is4InchBarrel(axleSizeRaw);
@@ -526,13 +578,26 @@
 
     const axleObj = resolveAxle(axleSizeRaw, axleLenMm);
     const overallHeightMm = effectiveH + endplateRes.size;
-    const curtainWidthMm = w + C.CURTAIN_OVERHANG_MM;
-    const slatQty = Math.ceil((effectiveH + endplateRes.size) / 94);
-    const endlockQty = slatQty ;
-    const spareEndlockQty = Math.ceil(slatQty / 5) * 2;
+    const curtainWidthMm = w + spec.curtainOverhangMm;
+    const slatQty = Math.ceil((effectiveH + endplateRes.size) / spec.slatPitchMm);
+
+    // Endlock & rivet quantities by product (Evo 75 > 4000mm width uses cast + wind endlocks)
+    const isEvo75Wind = isEvo75 && w > 4000;
+    const windEndlockPairs = isEvo75Wind
+      ? (Math.ceil(Math.min(slatQty, 8) / 2) + Math.floor(Math.max(0, slatQty - 8) / 8))
+      : 0;
+    const windEndlockQty = windEndlockPairs * 2;
+    const endlockQty = isEvo75
+      ? (isEvo75Wind ? Math.max(0, Math.ceil(slatQty / 2) - windEndlockPairs) : Math.ceil(slatQty / 2))
+      : slatQty;
+    const spareEndlockQty = isEvo75 ? 0 : (Math.ceil(slatQty / 5) * 2);
+    const rivetQty = isEvo75 ? ((endlockQty + windEndlockPairs) * 4) : (endlockQty * 2);
+    const spareRivetQty = isEvo75 ? 20 : (spareEndlockQty * 2);
+
     const connectorQty = Math.max(3, Math.ceil(axleLenMm / 500));
     const axleAttachmentQty = Math.max(1, Math.ceil(axleLenMm / 500));
 
+    const epExtra = appData.extraPrices;
     const lines = [];
     let materialTotal = 0;
     let wasteTotal = 0;
@@ -562,7 +627,8 @@
       const isMotorLookup = rk === "LOOKUP_MOTOR";
 
       if (rk === "WI258WS") continue;
-      if (rk === "CS100RR" && opts.wirelessSafetyEdge && !isAxleOnly) continue;
+      if (rk === "CS100RR" && (isEvo75 || (opts.wirelessSafetyEdge && !isAxleOnly))) continue;
+      if (isEvo75 && (isCollar || rk === "CS955B0" || rk === "CS952S1_AXLE" || rk === "CS958E0_SPARE")) continue;
 
       if (isCurtainOnly) {
         const allowedInCurtainOnly =
@@ -594,7 +660,9 @@
         if (!allowedInAxleOnly) continue;
       }
 
-      if (r.enabled === false && !isAxleLookup && !isEndplateLookup && !isSbLookup && !isSbShaftLookup && !isMotorLookup && !(rk === "CS950S1" && finish === "plastisol")) {
+      const skipGlobalDisabledCheck = isAxleLookup || isEndplateLookup || isSbLookup || isSbShaftLookup || isMotorLookup ||
+        (rk === "CS950S1" && finish === "plastisol") || isEvo75;
+      if (r.enabled === false && !skipGlobalDisabledCheck) {
         if (isAxleOnly && ((isPlate40 && smallPlateQty === 0) || (isPlate60 && largePlateQty === 0))) continue;
         lines.push({
           code: displayCode,
@@ -777,14 +845,58 @@
           ruleClass = "pill-na";
           wasteRule = "Disabled";
         }
+      } else if (rk === "CS000PK") {
+        if (isEvo75) {
+          const pkEn = epExtra.evo75PackagingEnabled !== false;
+          displayCode = epExtra.evo75PackagingCode || "CS000PK";
+          displayDesc = epExtra.evo75PackagingDesc || "Steel Packaging (Evo 75)";
+          qty = pkEn ? 1 : 0;
+          matCost = pkEn ? (epExtra.evo75PackagingPrice !== undefined ? epExtra.evo75PackagingPrice : 7.93) : 0;
+          omitted = !pkEn;
+          ruleTag = pkEn ? "Evo 75 Packaging" : "Disabled (N/A)";
+          ruleClass = pkEn ? "pill-f" : "pill-na";
+        } else {
+          matCost = Evo.computeFixedCost(r);
+          waste = opts.includeWaste ? (r.waste || 0) : 0;
+          wasteRule = waste > 0 ? "BOM fixed" : "No waste";
+        }
       } else if (rk === "CS952S1_ATT") {
         rowTypeClass = "wh-row";
-        qty = connectorQty;
-        const unitPerConn = r.qty ? r.cost / r.qty : r.cost;
-        matCost = qty * unitPerConn;
-        ruleTag = `Max(3,⌈Barrel/500⌉)=${connectorQty}`;
-        ruleClass = "pill-w";
-      } else if (rk === "WI094WS" || rk === "WI108WS" || rk === "WI196WS") {
+        if (isEvo75) {
+          const stEn = epExtra.evo75AxleStripEnabled !== false;
+          displayCode = epExtra.evo75AxleStripCode || "CS600A0";
+          displayDesc = epExtra.evo75AxleStripDesc || "20swg axle attachment strips 400mm";
+          qty = stEn ? connectorQty : 0;
+          matCost = qty * (epExtra.evo75AxleStripPrice !== undefined ? epExtra.evo75AxleStripPrice : 0.37);
+          omitted = !stEn;
+          ruleTag = stEn ? `Max(3,⌈Barrel/500⌉)=${connectorQty}` : "Disabled (N/A)";
+          ruleClass = stEn ? "pill-w" : "pill-na";
+        } else {
+          qty = connectorQty;
+          const unitPerConn = r.qty ? r.cost / r.qty : r.cost;
+          matCost = qty * unitPerConn;
+          ruleTag = `Max(3,⌈Barrel/500⌉)=${connectorQty}`;
+          ruleClass = "pill-w";
+        }
+      } else if (rk === "WI196WS") {
+        rowTypeClass = "wh-row";
+        if (isEvo75) {
+          const bEn = epExtra.evo75AxleBoltEnabled !== false;
+          displayCode = epExtra.evo75AxleBoltCode || "WI171WS";
+          displayDesc = epExtra.evo75AxleBoltDesc || "M8 x 10 Skt Button Head Screws ZP";
+          qty = bEn ? axleAttachmentQty : 0;
+          matCost = qty * (epExtra.evo75AxleBoltPrice !== undefined ? epExtra.evo75AxleBoltPrice : 0.03);
+          omitted = !bEn;
+          ruleTag = bEn ? `⌈Barrel/500⌉=${axleAttachmentQty}` : "Disabled (N/A)";
+          ruleClass = bEn ? "pill-w" : "pill-na";
+        } else {
+          qty = axleAttachmentQty;
+          const unitHw = r.qty ? r.cost / r.qty : r.cost;
+          matCost = qty * unitHw;
+          ruleTag = `⌈Barrel/500⌉=${axleAttachmentQty}`;
+          ruleClass = "pill-w";
+        }
+      } else if (rk === "WI094WS" || rk === "WI108WS") {
         rowTypeClass = "wh-row";
         qty = axleAttachmentQty;
         const unitHw = r.qty ? r.cost / r.qty : r.cost;
@@ -795,7 +907,7 @@
         rowTypeClass = "wh-row";
         lenMm = curtainWidthMm;
         matCost = (lenMm / 1000) * r.cost;
-        ruleTag = "W+127 (Slat)";
+        ruleTag = "W+109 (Slat)";
         ruleClass = "pill-w";
       } else if (rk === "CS410S4") {
         rowTypeClass = "wh-row";
@@ -804,16 +916,80 @@
           ? opts.revealLeft
           : (pg.includes("right") ? opts.revealRight : (opts.revealLeft || opts.revealRight));
         lenMm = isRevealAngleSide ? effectiveH : (effectiveH + endplateRes.size);
-        matCost = (lenMm / 1000) * r.cost;
-        ruleTag = isRevealAngleSide ? `H+100 Reveal (${effectiveH})` : `H+100+EP (${effectiveH}+${endplateRes.size})`;
-        ruleClass = "pill-h";
-        const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, r.cost, opts.includeWaste);
-        waste = wRes.wasteCost;
-        wasteRule = wRes.rule;
+        if (isEvo75) {
+          const angEn = epExtra.evo75AngleEnabled !== false;
+          displayCode = epExtra.evo75AngleCode || "CS402S4";
+          displayDesc = epExtra.evo75AngleDesc || "75x50x3 galvanised angle (5.1m)";
+          const angRate = epExtra.evo75AnglePricePerM !== undefined ? epExtra.evo75AnglePricePerM : (6.91 / 2.35);
+          if (angEn) {
+            matCost = (lenMm / 1000) * angRate;
+            ruleTag = isRevealAngleSide ? `H+50 Reveal (${effectiveH})` : `H+50+EP (${effectiveH}+${endplateRes.size})`;
+            ruleClass = "pill-h";
+            const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, angRate, opts.includeWaste);
+            waste = wRes.wasteCost;
+            wasteRule = wRes.rule;
+          } else {
+            qty = 0; lenMm = 0; matCost = 0; omitted = true;
+            ruleTag = "Disabled (N/A)"; ruleClass = "pill-na"; wasteRule = "Disabled";
+          }
+        } else {
+          matCost = (lenMm / 1000) * r.cost;
+          ruleTag = isRevealAngleSide ? `H+100 Reveal (${effectiveH})` : `H+100+EP (${effectiveH}+${endplateRes.size})`;
+          ruleClass = "pill-h";
+          const wRes = calcHalfFullWaste(lenMm, C.GALV_ANGLE_STOCK_M, r.cost, opts.includeWaste);
+          waste = wRes.wasteCost;
+          wasteRule = wRes.rule;
+        }
       } else if (rk === "CS950S1") {
         rowTypeClass = "wh-row";
-        if (finish === "plastisol") {
-          const epExtra = appData.extraPrices;
+        if (isEvo75) {
+          if (finish === "plastisol") {
+            const plEn = epExtra.evo75PlastisolLathEnabled !== false;
+            displayCode = epExtra.evo75PlastisolLathCode || "CS100P0";
+            displayDesc = epExtra.evo75PlastisolLathDesc || "75mm Plastisol solid slat (m)";
+            if (plEn) {
+              const ratePerM = epExtra.evo75PlastisolLathPricePerM !== undefined ? epExtra.evo75PlastisolLathPricePerM : (51.25 / 66.56);
+              qty = slatQty;
+              lenMm = slatQty * curtainWidthMm;
+              matCost = (lenMm / 1000) * ratePerM;
+              ruleTag = `${slatQty}×(W+80) Plastisol`;
+              ruleClass = "pill-w";
+            } else {
+              qty = 0; lenMm = 0; matCost = 0; omitted = true;
+              ruleTag = "Disabled (N/A)"; ruleClass = "pill-na"; wasteRule = "Disabled";
+            }
+          } else if (isEvo75_20G) {
+            const g20En = epExtra.evo75_20gLathEnabled !== false;
+            displayCode = epExtra.evo75_20gLathCode || "CS190SO";
+            displayDesc = epExtra.evo75_20gLathDesc || "75mm x 0.9mm (20g)";
+            if (g20En) {
+              const ratePerM = epExtra.evo75_20gLathPricePerM !== undefined ? epExtra.evo75_20gLathPricePerM : 0.97;
+              qty = slatQty;
+              lenMm = slatQty * curtainWidthMm;
+              matCost = (lenMm / 1000) * ratePerM;
+              ruleTag = `${slatQty}×(W+80) (20g)`;
+              ruleClass = "pill-w";
+            } else {
+              qty = 0; lenMm = 0; matCost = 0; omitted = true;
+              ruleTag = "Disabled (N/A)"; ruleClass = "pill-na"; wasteRule = "Disabled";
+            }
+          } else {
+            const gEn = epExtra.evo75LathEnabled !== false;
+            displayCode = epExtra.evo75LathCode || "CS100S0";
+            displayDesc = epExtra.evo75LathDesc || "75mm 0.7mm (22g) galv solid slat (m)";
+            if (gEn) {
+              const ratePerM = epExtra.evo75LathPricePerM !== undefined ? epExtra.evo75LathPricePerM : (51.25 / 66.56);
+              qty = slatQty;
+              lenMm = slatQty * curtainWidthMm;
+              matCost = (lenMm / 1000) * ratePerM;
+              ruleTag = `${slatQty}×(W+80) (22g)`;
+              ruleClass = "pill-w";
+            } else {
+              qty = 0; lenMm = 0; matCost = 0; omitted = true;
+              ruleTag = "Disabled (N/A)"; ruleClass = "pill-na"; wasteRule = "Disabled";
+            }
+          }
+        } else if (finish === "plastisol") {
           const plEnabled = epExtra.plastisolLathEnabled !== false;
           displayCode = epExtra.plastisolLathCode || "CS950P1";
           displayDesc = epExtra.plastisolLathDesc || "95mm WM Plastisol";
@@ -822,7 +998,7 @@
             qty = slatQty;
             lenMm = slatQty * curtainWidthMm;
             matCost = (lenMm / 1000) * ratePerM;
-            ruleTag = `${slatQty}×(W+127) Plastisol`;
+            ruleTag = `${slatQty}×(W+109) Plastisol`;
             ruleClass = "pill-w";
           } else {
             qty = 0;
@@ -839,30 +1015,77 @@
           qty = slatQty;
           lenMm = slatQty * curtainWidthMm;
           matCost = (lenMm / 1000) * ratePerM;
-          ruleTag = `${slatQty}×(W+127)`;
+          ruleTag = `${slatQty}×(W+109)`;
           ruleClass = "pill-w";
         }
       } else if (rk === "CS953S0") {
         rowTypeClass = "wh-row";
-        const baseLen = r.lenMm || 2103;
-        const ratePerM = r.cost / (baseLen / 1000);
-        lenMm = curtainWidthMm;
-        matCost = (lenMm / 1000) * ratePerM;
-        waste = opts.includeWaste ? (r.waste || 0) * (lenMm / baseLen) : 0;
-        ruleTag = "W+127 (Slat)";
-        ruleClass = "pill-w";
-        wasteRule = opts.includeWaste ? "BOM prop." : "Disabled";
+        if (isEvo75) {
+          const brEn = epExtra.evo75BottomRailEnabled !== false;
+          displayCode = epExtra.evo75BottomRailCode || "CS301S0";
+          displayDesc = epExtra.evo75BottomRailDesc || "T-section bottom rail (1.6mm) 8m long";
+          if (brEn) {
+            const ratePerM = epExtra.evo75BottomRailPricePerM !== undefined ? epExtra.evo75BottomRailPricePerM : (5.80 / 2.08);
+            lenMm = curtainWidthMm;
+            matCost = (lenMm / 1000) * ratePerM;
+            ruleTag = "W+80 (T-Rail)";
+            ruleClass = "pill-w";
+            const wRes = calcHalfFullWaste(lenMm, spec.bottomRailStockM, ratePerM, opts.includeWaste);
+            waste = wRes.wasteCost;
+            wasteRule = wRes.rule;
+          } else {
+            qty = 0; lenMm = 0; matCost = 0; omitted = true;
+            ruleTag = "Disabled (N/A)"; ruleClass = "pill-na"; wasteRule = "Disabled";
+          }
+        } else {
+          const baseLen = r.lenMm || 2103;
+          const ratePerM = r.cost / (baseLen / 1000);
+          lenMm = curtainWidthMm;
+          matCost = (lenMm / 1000) * ratePerM;
+          waste = opts.includeWaste ? (r.waste || 0) * (lenMm / baseLen) : 0;
+          ruleTag = "W+109 (Slat)";
+          ruleClass = "pill-w";
+          wasteRule = opts.includeWaste ? "BOM prop." : "Disabled";
+        }
       } else if (rk === "CS954S0") {
         rowTypeClass = "wh-row";
-        const baseLen = r.lenMm || 2150;
-        const ratePerM = r.cost / (baseLen / 1000);
-        lenMm = effectiveH + guideBelling;
-        matCost = (lenMm / 1000) * ratePerM;
-        ruleTag = `H+100+${guideBelling}`;
-        ruleClass = "pill-h";
-        const wRes = calcHalfFullWaste(lenMm, C.CHANNEL_80_STOCK_M, ratePerM, opts.includeWaste);
-        waste = wRes.wasteCost;
-        wasteRule = wRes.rule;
+        if (isEvo75) {
+          const gEn = isEvo75Wind
+            ? (epExtra.evo75WindGuideEnabled !== false)
+            : (epExtra.evo75GuideEnabled !== false);
+          displayCode = isEvo75Wind
+            ? (epExtra.evo75WindGuideCode || "CS6-0S0")
+            : (epExtra.evo75GuideCode || "CS502S4");
+          displayDesc = isEvo75Wind
+            ? (epExtra.evo75WindGuideDesc || "65mm wind channel (8m)")
+            : (epExtra.evo75GuideDesc || "65mm Standard Channel (5m)");
+          if (gEn) {
+            const ratePerM = isEvo75Wind
+              ? (epExtra.evo75WindGuidePricePerM !== undefined ? epExtra.evo75WindGuidePricePerM : 4.10)
+              : (epExtra.evo75GuidePricePerM !== undefined ? epExtra.evo75GuidePricePerM : (7.56 / 2.10));
+            const stockM = isEvo75Wind ? (spec.windGuideStockM || 8.0) : spec.guideStockM;
+            lenMm = effectiveH + guideBelling;
+            matCost = (lenMm / 1000) * ratePerM;
+            ruleTag = isEvo75Wind ? `H+50+${guideBelling} (Wind >4m)` : `H+50+${guideBelling}`;
+            ruleClass = "pill-h";
+            const wRes = calcHalfFullWaste(lenMm, stockM, ratePerM, opts.includeWaste);
+            waste = wRes.wasteCost;
+            wasteRule = wRes.rule;
+          } else {
+            qty = 0; lenMm = 0; matCost = 0; omitted = true;
+            ruleTag = "Disabled (N/A)"; ruleClass = "pill-na"; wasteRule = "Disabled";
+          }
+        } else {
+          const baseLen = r.lenMm || 2150;
+          const ratePerM = r.cost / (baseLen / 1000);
+          lenMm = effectiveH + guideBelling;
+          matCost = (lenMm / 1000) * ratePerM;
+          ruleTag = `H+100+${guideBelling}`;
+          ruleClass = "pill-h";
+          const wRes = calcHalfFullWaste(lenMm, C.CHANNEL_80_STOCK_M, ratePerM, opts.includeWaste);
+          waste = wRes.wasteCost;
+          wasteRule = wRes.rule;
+        }
       } else if (rk === "CS955B0") {
         rowTypeClass = "wh-row";
         const baseLen = r.lenMm || 4200;
@@ -882,25 +1105,82 @@
         ruleClass = "pill-h";
       } else if (rk === "CS958E0") {
         rowTypeClass = "wh-row";
-        qty = endlockQty;
-        lenMm = 0;
-        matCost = qty * r.cost;
-        ruleTag = `2×Slats (${slatQty} Slats)`;
-        ruleClass = "pill-h";
+        if (isEvo75) {
+          if (isEvo75Wind) {
+            const celEn = epExtra.evo75CastEndlockEnabled !== false;
+            displayCode = epExtra.evo75CastEndlockCode || "CS21010";
+            displayDesc = epExtra.evo75CastEndlockDesc || "75mm cast end lock (pair)";
+            qty = celEn ? endlockQty : 0;
+            lenMm = 0;
+            matCost = qty * (epExtra.evo75CastEndlockPrice !== undefined ? epExtra.evo75CastEndlockPrice : 0.76);
+            omitted = !celEn;
+            ruleTag = celEn ? `Cast Endlocks (${qty} prs)` : "Disabled (N/A)";
+            ruleClass = celEn ? "pill-h" : "pill-na";
+          } else {
+            const elEn = epExtra.evo75EndlockEnabled !== false;
+            displayCode = epExtra.evo75EndlockCode || "CS200NM";
+            displayDesc = epExtra.evo75EndlockDesc || "75mm Plastic Endlocks (Pair) - Non P/Coa";
+            qty = elEn ? endlockQty : 0;
+            lenMm = 0;
+            matCost = qty * (epExtra.evo75EndlockPrice !== undefined ? epExtra.evo75EndlockPrice : 0.22);
+            omitted = !elEn;
+            ruleTag = elEn ? `⌈${slatQty}/2⌉ Pairs (${qty})` : "Disabled (N/A)";
+            ruleClass = elEn ? "pill-h" : "pill-na";
+          }
+        } else {
+          qty = endlockQty;
+          lenMm = 0;
+          matCost = qty * r.cost;
+          ruleTag = `1×Slats (${slatQty} Slats)`;
+          ruleClass = "pill-h";
+        }
       } else if (rk === "WI227WS_SPARE") {
-        const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
         rowTypeClass = "wh-row";
-        qty = spareEndlockQty * 2;
-        matCost = qty * rivetUnit;
-        ruleTag = `2×Spare Endlocks (${spareEndlockQty}×2)`;
-        ruleClass = "pill-h";
+        if (isEvo75) {
+          const rvEn = epExtra.evo75EndlockRivetEnabled !== false;
+          displayCode = epExtra.evo75EndlockRivetCode || "WI148WS";
+          displayDesc = `${epExtra.evo75EndlockRivetDesc || "4.8 x 16 x 16 Steel Rivets"} (Spare)`;
+          qty = rvEn ? spareRivetQty : 0;
+          matCost = qty * (epExtra.evo75EndlockRivetPrice !== undefined ? epExtra.evo75EndlockRivetPrice : 0.04);
+          omitted = !rvEn;
+          ruleTag = rvEn ? `Spare Endlock Rivets (${spareRivetQty})` : "Disabled (N/A)";
+          ruleClass = rvEn ? "pill-f" : "pill-na";
+        } else {
+          const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
+          qty = spareRivetQty;
+          matCost = qty * rivetUnit;
+          ruleTag = `2×Spare Endlocks (${spareEndlockQty}×2)`;
+          ruleClass = "pill-h";
+        }
       } else if (rk === "WI227WS") {
-        const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
         rowTypeClass = "wh-row";
-        qty = endlockQty * 2;
-        matCost = qty * rivetUnit;
-        ruleTag = `2×Endlocks (${endlockQty}×2)`;
-        ruleClass = "pill-h";
+        if (isEvo75) {
+          const rvEn = epExtra.evo75EndlockRivetEnabled !== false;
+          displayCode = epExtra.evo75EndlockRivetCode || "WI148WS";
+          displayDesc = epExtra.evo75EndlockRivetDesc || "4.8 x 16 x 16 Steel Rivets";
+          qty = rvEn ? rivetQty : 0;
+          matCost = qty * (epExtra.evo75EndlockRivetPrice !== undefined ? epExtra.evo75EndlockRivetPrice : 0.04);
+          omitted = !rvEn;
+          ruleTag = rvEn
+            ? (isEvo75Wind ? `4×Cast+Wind Prs (${endlockQty + windEndlockPairs}×4)` : `4×Endlock Pairs (${endlockQty}×4)`)
+            : "Disabled (N/A)";
+          ruleClass = rvEn ? "pill-h" : "pill-na";
+        } else {
+          const rivetUnit = r.qty ? r.cost / r.qty : 0.03;
+          qty = rivetQty;
+          matCost = qty * rivetUnit;
+          ruleTag = `2×Endlocks (${endlockQty}×2)`;
+          ruleClass = "pill-h";
+        }
+      } else if (rk === "MK241F0" && isEvo75) {
+        const fitEn = epExtra.evo75FitFlyerEnabled !== false;
+        displayCode = epExtra.evo75FitFlyerCode || "MK250F0";
+        displayDesc = epExtra.evo75FitFlyerDesc || "SeceuroDoor EVO QR Flyer (Fitting)";
+        qty = fitEn ? 1 : 0;
+        matCost = fitEn ? (epExtra.evo75FitFlyerPrice !== undefined ? epExtra.evo75FitFlyerPrice : 0.08) : 0;
+        omitted = !fitEn;
+        ruleTag = fitEn ? "Fixed (Evo 75)" : "Disabled (N/A)";
+        ruleClass = fitEn ? "pill-f" : "pill-na";
       } else if (r.wh === "W") {
         rowTypeClass = "wh-row";
         lenMm = w;
@@ -914,7 +1194,7 @@
         lenMm = effectiveH;
         matCost = r.cost * (effectiveH / 1000);
         waste = opts.includeWaste ? (r.waste || 0) * (effectiveH / 2000) : 0;
-        ruleTag = "H+100 (m)";
+        ruleTag = isEvo75 ? "H+50 (m)" : "H+100 (m)";
         ruleClass = "pill-h";
         wasteRule = waste > 0 ? "BOM prop." : "No waste";
       } else {
@@ -943,8 +1223,6 @@
       });
     }
 
-    const epExtra = appData.extraPrices;
-
     const addFixedFixingLine = (enabled, code, desc, qtyVal, unitPrice, ruleTag, rowTypeClass) => {
       if (rowTypeClass === undefined) rowTypeClass = "lookup-row";
       const q = enabled ? qtyVal : 0;
@@ -965,6 +1243,51 @@
         rowTypeClass
       });
     };
+
+    if (isEvo75Wind && !isAxleOnly) {
+      addFixedFixingLine(
+        epExtra.evo75WindEndlockEnabled !== false,
+        epExtra.evo75WindEndlockCode || "CS24010",
+        epExtra.evo75WindEndlockDesc || "Cast wind end lock",
+        windEndlockQty,
+        epExtra.evo75WindEndlockPrice !== undefined ? epExtra.evo75WindEndlockPrice : 1.80,
+        `${windEndlockPairs} prs (4 + ⌊(${slatQty}-8)/8⌋)`,
+        "wh-row"
+      );
+    }
+
+    if (isEvo75 && !isPartialBuild) {
+      addFixedFixingLine(
+        epExtra.evo75ChannelStopEnabled !== false,
+        epExtra.evo75ChannelStopCode || "CS150S1",
+        epExtra.evo75ChannelStopDesc || "110mm Stop for Commercial Guide (Welded)",
+        4,
+        epExtra.evo75ChannelStopPrice !== undefined ? epExtra.evo75ChannelStopPrice : 0.17,
+        "2 per Guide (4)",
+        "wh-row"
+      );
+    }
+
+    if (isEvo75 && !isAxleOnly && !isCurtainOnly) {
+      addFixedFixingLine(
+        epExtra.evo75OmFlyerEnabled !== false,
+        epExtra.evo75OmFlyerCode || "MK251F0",
+        epExtra.evo75OmFlyerDesc || "EVO QR Flyer O&M Instructions",
+        1,
+        epExtra.evo75OmFlyerPrice !== undefined ? epExtra.evo75OmFlyerPrice : 0.08,
+        "Fixed (Evo 75)",
+        ""
+      );
+      addFixedFixingLine(
+        epExtra.evo75GripBagEnabled !== false,
+        epExtra.evo75GripBagCode || "PK022P0",
+        epExtra.evo75GripBagDesc || 'Grip Seal Bags 6" x 9"',
+        1,
+        epExtra.evo75GripBagPrice !== undefined ? epExtra.evo75GripBagPrice : 0.01,
+        "Fixed (Evo 75)",
+        ""
+      );
+    }
 
     const rockerEnabled = epExtra.rockerSwitchEnabled !== false;
     const rockerQty = rockerEnabled ? 1 : 0;
@@ -1020,7 +1343,7 @@
         matCost: wseRubCost,
         waste: 0,
         lineTotal: wseRubCost,
-        ruleTag: wseRubEn ? "W+127 (Bottom Slat)" : "Disabled (N/A)",
+        ruleTag: wseRubEn ? (isEvo75 ? "W+80 (Bottom Rail)" : "W+109 (Bottom Slat)") : "Disabled (N/A)",
         ruleClass: wseRubEn ? "pill-w" : "pill-na",
         wasteRule: wseRubEn ? "No waste" : "Disabled",
         omitted: !wseRubEn,
@@ -1066,7 +1389,8 @@
         addFixedFixingLine(epExtra.m6NylockNutEnabled !== false, epExtra.m6NylockNutCode, epExtra.m6NylockNutDesc, 4, epExtra.m6NylockNutPrice, "≤150Nm Motor (4)");
         addFixedFixingLine(epExtra.m6CskScrewEnabled !== false, epExtra.m6CskScrewCode, epExtra.m6CskScrewDesc, 4, epExtra.m6CskScrewPrice, "≤150Nm Motor (4)");
       }
-const isSomfyMotor = motorType === "somfy" ||
+
+      const isSomfyMotor = motorType === "somfy" ||
         (motorObj && norm(motorObj.manufacturer).includes("somfy")) ||
         norm(motorNameRaw).includes("somfy");
       if (isSomfyMotor) {
@@ -1111,6 +1435,33 @@ const isSomfyMotor = motorType === "somfy" ||
           "Somfy Motor (1)"
         );
       }
+      
+if (!isSomfyMotor && motorIs230Plus) {
+        const is350Motor = motorTorqueMax >= 350 || norm(motorNameRaw).includes("350") || norm(motorNameRaw).includes("300");
+        const tierPrefix = is350Motor ? "ellard350" : "ellard230";
+        const tierLabel = is350Motor ? "350Nm" : "230Nm";
+        const axN = norm(axleSizeRaw);
+
+        let axleSuffix = null;
+        if (axN.includes("102") && axN.includes("1.5")) axleSuffix = "Axle4_16";
+        else if (axN.includes("102"))                    axleSuffix = "Axle4_10";
+        else if (axN.includes("127"))                    axleSuffix = "Axle5_10";
+        else if (axN.includes("139"))                    axleSuffix = "Axle55";
+        else if (axN.includes("168"))                    axleSuffix = "Axle66";
+
+        if (axleSuffix) {
+          const pKey = `${tierPrefix}${axleSuffix}`;
+          addFixedFixingLine(
+            epExtra[`${pKey}Enabled`] !== false,
+            epExtra[`${pKey}Code`],
+            epExtra[`${pKey}Desc`],
+            1,
+            epExtra[`${pKey}Price`] || 0,
+            `${tierLabel} + ${axleSizeRaw} (1)`
+          );
+        }
+      }
+      
 
       if (includeSafetyBrake && sbRes && sbRes.sb && sbRes.sbEnabled) {
         if (endplateRes.isHalfBrake) {
@@ -1122,6 +1473,17 @@ const isSomfyMotor = motorType === "somfy" ||
           addFixedFixingLine(epExtra.m6NylockNutEnabled !== false, epExtra.m6NylockNutCode, epExtra.m6NylockNutDesc, 4, epExtra.m6NylockNutPrice, "RD Brake (4)");
           addFixedFixingLine(epExtra.m6WasherEnabled !== false, epExtra.m6WasherCode, epExtra.m6WasherDesc, 4, epExtra.m6WasherPrice, "RD Brake (4)");
           addFixedFixingLine(epExtra.m6CskScrewEnabled !== false, epExtra.m6CskScrewCode, epExtra.m6CskScrewDesc, 4, epExtra.m6CskScrewPrice, "RD Brake (4)");
+          const sbNameN = norm(sbRes.sb.name);
+          if (sbNameN.includes("rd80") || sbNameN.includes("rd150")) {
+            addFixedFixingLine(
+              epExtra.rdBrakeSwitchEnabled !== false,
+              epExtra.rdBrakeSwitchCode || "SD150B2",
+              epExtra.rdBrakeSwitchDesc || "Switch number 130 (8 metre cable)",
+              1,
+              epExtra.rdBrakeSwitchPrice !== undefined ? epExtra.rdBrakeSwitchPrice : 7.48,
+              "RD80/RD150 (1)"
+            );
+          }
         }
       }
     }
@@ -1131,7 +1493,7 @@ const isSomfyMotor = motorType === "somfy" ||
       const fixingsPerGuide = Math.max(2, Math.ceil(guideSpanMm / 500) + 1);
       const guideCentreMm = Math.round(guideSpanMm / Math.max(1, fixingsPerGuide - 1));
       const guideFixingEnabled = epExtra.guideFixingEnabled !== false;
-      const guideFixingsQty = guideFixingEnabled ? fixingsPerGuide * 2 : 0;
+      const guideFixingsQty = guideFixingEnabled ? (fixingsPerGuide * 2 + (isEvo75 ? 8 : 0)) : 0;
       const guideFixingCost = guideFixingsQty * (epExtra.guideFixingPrice || 0);
       materialTotal += guideFixingCost;
       lines.push({
@@ -1142,12 +1504,35 @@ const isSomfyMotor = motorType === "somfy" ||
         matCost: guideFixingCost,
         waste: 0,
         lineTotal: guideFixingCost,
-        ruleTag: guideFixingEnabled ? `${fixingsPerGuide}/guide @ ${guideCentreMm}mm c/c` : "Disabled (N/A)",
+        ruleTag: guideFixingEnabled
+          ? (isEvo75 ? `${fixingsPerGuide}/guide @ ${guideCentreMm}mm + 8 EP` : `${fixingsPerGuide}/guide @ ${guideCentreMm}mm c/c`)
+          : "Disabled (N/A)",
         ruleClass: guideFixingEnabled ? "pill-h" : "pill-na",
         wasteRule: guideFixingEnabled ? "No waste" : "Disabled",
         omitted: !guideFixingEnabled,
         rowTypeClass: "wh-row"
       });
+
+      if (isEvo75) {
+        addFixedFixingLine(
+          epExtra.evo75ChannelNutEnabled !== false,
+          epExtra.evo75ChannelNutCode || "WI092WS",
+          epExtra.evo75ChannelNutDesc || "M8 nylock nut",
+          fixingsPerGuide * 2,
+          epExtra.evo75ChannelNutPrice !== undefined ? epExtra.evo75ChannelNutPrice : 0.01,
+          `${fixingsPerGuide}/guide Channel Nuts`,
+          "wh-row"
+        );
+        addFixedFixingLine(
+          epExtra.evo75FlangeNutEnabled !== false,
+          epExtra.evo75FlangeNutCode || "WI263WS",
+          epExtra.evo75FlangeNutDesc || "M8 Serrated Flange Nut Grade 8.8 pitch",
+          12,
+          epExtra.evo75FlangeNutPrice !== undefined ? epExtra.evo75FlangeNutPrice : 0.02,
+          "4 Bracket + 8 EP Nuts",
+          "lookup-row"
+        );
+      }
 
       const revealCount = (opts.revealLeft ? 1 : 0) + (opts.revealRight ? 1 : 0);
       if (revealCount > 0) {
@@ -1226,7 +1611,7 @@ const isSomfyMotor = motorType === "somfy" ||
           matCost,
           waste: wRes.wasteCost,
           lineTotal: matCost + wRes.wasteCost,
-          ruleTag: `Reveal ${sideLabel} (H+100+EP)`,
+          ruleTag: `Reveal ${sideLabel} (H+${hangDown}+EP)`,
           ruleClass: "pill-h",
           wasteRule: wRes.rule,
           omitted: false,
@@ -1241,7 +1626,7 @@ const isSomfyMotor = motorType === "somfy" ||
     if (isPowderCoated) {
       if (!isAxleOnly) {
         const pcCurtainEn = epExtra.pcCurtainEnabled !== false;
-        const curtainAreaM2 = (slatQty * 95 * curtainWidthMm) / 1e6;
+        const curtainAreaM2 = (slatQty * spec.slatPitchMm * curtainWidthMm) / 1e6;
         const pcCurtainRate = epExtra.pcCurtainPricePerM2 !== undefined ? epExtra.pcCurtainPricePerM2 : 6.92;
         const pcCurtainCost = pcCurtainEn ? (curtainAreaM2 * pcCurtainRate) : 0;
         materialTotal += pcCurtainCost;
@@ -1272,7 +1657,7 @@ const isSomfyMotor = motorType === "somfy" ||
           matCost: pcBotCost,
           waste: 0,
           lineTotal: pcBotCost,
-          ruleTag: pcBotEn ? `W+127 @ £${pcBotRate.toFixed(2)}/m` : "Disabled (N/A)",
+          ruleTag: pcBotEn ? `W+${spec.curtainOverhangMm} @ £${pcBotRate.toFixed(2)}/m` : "Disabled (N/A)",
           ruleClass: pcBotEn ? "pill-w" : "pill-na",
           wasteRule: pcBotEn ? "No waste" : "Disabled",
           omitted: !pcBotEn,
@@ -1295,7 +1680,7 @@ const isSomfyMotor = motorType === "somfy" ||
           matCost: pcGuideCost,
           waste: 0,
           lineTotal: pcGuideCost,
-          ruleTag: pcGuideEn ? `2×(H+130) @ £${pcGuideRate.toFixed(2)}/m` : "Disabled (N/A)",
+          ruleTag: pcGuideEn ? `2×(H+${hangDown + guideBelling}) @ £${pcGuideRate.toFixed(2)}/m` : "Disabled (N/A)",
           ruleClass: pcGuideEn ? "pill-h" : "pill-na",
           wasteRule: pcGuideEn ? "No waste" : "Disabled",
           omitted: !pcGuideEn,
@@ -1318,7 +1703,7 @@ const isSomfyMotor = motorType === "somfy" ||
     const retailPrice = netCost / (1 - dFrac);
 
     const hasSafetyBrake = includeSafetyBrake && !!(sbRes && sbRes.sb && sbRes.sbEnabled);
-    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated);
+    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated, spec);
 
     const displayPrice = Evo.state.activePriceView === "net"
       ? netCost
@@ -1328,6 +1713,14 @@ const isSomfyMotor = motorType === "somfy" ||
 
     return {
       valid: true,
+      product,
+      productLabel: spec.label,
+      productSpec: spec,
+      slatPitchMm: spec.slatPitchMm,
+      hangDownMm: spec.hangDownMm,
+      guideBellingMm: spec.guideBellingMm,
+      guideWidthMm: spec.guideWidthMm,
+      angleThickMm: spec.angleThickMm,
       finish,
       powderCoated: isPowderCoated,
       motorType,
@@ -1363,6 +1756,13 @@ const isSomfyMotor = motorType === "somfy" ||
       largePlateQty,
       torqueVal,
       slatQty,
+      isEvo75Wind,
+      windEndlockPairs,
+      windEndlockQty,
+      endlockQty,
+      spareEndlockQty,
+      rivetQty,
+      spareRivetQty,
       materialTotal,
       wasteTotal,
       bomCost,
