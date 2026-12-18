@@ -75,6 +75,17 @@
       return (p.w <= sheet.len && p.h <= sheet.wid) || (p.h <= sheet.len && p.w <= sheet.wid);
     }
 
+    const sheetArea = sheet.len * sheet.wid;
+    let totalArea = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (!((p.w <= sheet.len && p.h <= sheet.wid) || (p.h <= sheet.len && p.w <= sheet.wid))) {
+        return false;
+      }
+      totalArea += p.w * p.h;
+    }
+    if (totalArea > sheetArea + 1e-6) return false;
+
     const tryOrder = (ordered) => {
       const freeRects = [{ x: 0, y: 0, w: sheet.len, h: sheet.wid }];
       for (const p of ordered) {
@@ -115,9 +126,58 @@
     };
 
     const byMaxSide = [...parts].sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h));
+    if (tryOrder(byMaxSide)) return true;
     const byArea = [...parts].sort((a, b) => (b.w * b.h) - (a.w * a.h));
+    if (tryOrder(byArea)) return true;
     const byHeight = [...parts].sort((a, b) => b.h - a.h);
-    return tryOrder(byMaxSide) || tryOrder(byArea) || tryOrder(byHeight);
+    return tryOrder(byHeight);
+  }
+
+  function greedyPackSheets(partsList, availableSheets) {
+    const remaining = [...partsList].sort((a, b) => (b.w * b.h) - (a.w * a.h));
+    const sheetInstances = [];
+    let totalCost = 0;
+
+    while (remaining.length > 0) {
+      let bestBatch = null;
+      for (const s of availableSheets) {
+        if (!canPackPartsOnSheet([remaining[0]], s)) continue;
+        const batch = [remaining[0]];
+        for (let i = 1; i < remaining.length; i++) {
+          batch.push(remaining[i]);
+          if (!canPackPartsOnSheet(batch, s)) batch.pop();
+        }
+        if (!bestBatch ||
+            batch.length > bestBatch.parts.length ||
+            (batch.length === bestBatch.parts.length && s.cost < bestBatch.sheet.cost)) {
+          bestBatch = { sheet: s, parts: batch };
+        }
+      }
+      if (!bestBatch) {
+        return {
+          groups: [],
+          totalCost: 0,
+          totalSheets: 0,
+          warnings: [`${remaining[0].label} (${remaining[0].w.toFixed(0)} × ${remaining[0].h.toFixed(1)} mm) exceeds sheet dimensions.`]
+        };
+      }
+      sheetInstances.push(bestBatch);
+      totalCost += bestBatch.sheet.cost;
+      bestBatch.parts.forEach(p => {
+        const idx = remaining.indexOf(p);
+        if (idx >= 0) remaining.splice(idx, 1);
+      });
+    }
+
+    const groupMap = new Map();
+    sheetInstances.forEach(inst => {
+      const code = inst.sheet.code;
+      if (!groupMap.has(code)) groupMap.set(code, { sheet: inst.sheet, qty: 0, partBundles: [] });
+      const g = groupMap.get(code);
+      g.qty += 1;
+      g.partBundles.push(inst.parts.map(p => `${p.label} (${p.w.toFixed(0)}×${p.h.toFixed(0)})`).join(" + "));
+    });
+    return { groups: Array.from(groupMap.values()), totalCost, totalSheets: sheetInstances.length, warnings: [] };
   }
 
   function computeOptimalSheetNesting(partsList, t) {
@@ -132,6 +192,11 @@
     if (availableSheets.length === 0) {
       warnings.push(`No ${t} mm sheets available.`);
       return { groups: [], totalCost: 0, totalSheets: 0, warnings };
+    }
+
+    // Safety fallback for unusually large part counts (>10 parts)
+    if (N > 10) {
+      return greedyPackSheets(partsList, availableSheets);
     }
 
     const totalMasks = 1 << N;
@@ -153,6 +218,12 @@
     dpCost[0] = 0;
 
     for (let mask = 1; mask < totalMasks; mask++) {
+      if (bestSingle[mask]) {
+        dpSheets[mask] = 1;
+        dpCost[mask] = bestSingle[mask].sheet.cost;
+        dpChoice[mask] = { sub: mask, entry: bestSingle[mask] };
+        continue;
+      }
       for (let sub = mask; sub > 0; sub = (sub - 1) & mask) {
         if (!bestSingle[sub]) continue;
         const rem = mask ^ sub;
@@ -277,27 +348,56 @@
     const maxMaleCap = maleCaps.length ? maleCaps[maleCaps.length - 1] : 0;
     const maxFemCap = femCaps.length ? femCaps[femCaps.length - 1] : 0;
 
-    const candidatePlans = [];
-    const seenKeys = new Set();
-    const addPlan = (pieces) => {
-      if (!pieces || pieces.length === 0) return;
-      if (pieces.some(p => p.width < 1)) return;
-      const key = pieces.map(p => `${p.type}:${p.width}`).join("|");
-      if (seenKeys.has(key)) return;
-      seenKeys.add(key);
-      candidatePlans.push(pieces);
+    const evaluatePlans = (plans) => {
+      let bestResult = null;
+      for (const pieces of plans) {
+        const parts = [];
+        pieces.forEach(p => {
+          const hList = p.type === "male" ? maleHeights : femHeights;
+          hList.forEach(hVal => {
+            parts.push({ label: `${p.label} Hood`, w: p.width, h: hVal });
+          });
+        });
+        if (fasciaData) {
+          pieces.forEach(p => {
+            const h = (p.type === "female" && fasciaData.female) ? fasciaData.female.flatLen : fasciaData.flatLen;
+            parts.push({ label: `${p.label} Fascia`, w: p.width, h });
+          });
+        }
+
+        const nesting = computeOptimalSheetNesting(parts, t);
+        if (nesting.groups.length === 0) continue;
+
+        const score = { numPieces: pieces.length, totalSheets: nesting.totalSheets, cost: nesting.totalCost };
+        if (!bestResult ||
+            score.totalSheets < bestResult.score.totalSheets ||
+            (score.totalSheets === bestResult.score.totalSheets && (score.cost - bestResult.score.cost) < -0.005)) {
+          bestResult = { pieces, nesting, score };
+        }
+      }
+      return bestResult;
     };
 
+    // Tier 1: Single-piece (1M) — return immediately if valid
     if (totalWidth <= maxMaleCap) {
-      addPlan([{ type: "male", width: totalWidth, xStart: 0, xEnd: totalWidth, label: "Male" }]);
+      const res1 = evaluatePlans([[{ type: "male", width: totalWidth, xStart: 0, xEnd: totalWidth, label: "Male" }]]);
+      if (res1) return { bestResult: res1, maxMaleCap, maxFemCap };
     }
 
+    // Tier 2: 2-piece (1M + 1F) — return immediately if valid
     if (totalWidth >= 1750 && maxMaleCap > 0 && maxFemCap > 0) {
+      const seen2 = new Set();
+      const plans2 = [];
+      const addPlan2 = (pieces) => {
+        if (pieces.some(p => p.width < 1)) return;
+        const key = pieces.map(p => `${p.type}:${p.width}`).join("|");
+        if (!seen2.has(key)) { seen2.add(key); plans2.push(pieces); }
+      };
       maleCaps.forEach(mCap => {
         const maleW = Math.min(mCap, totalWidth - MIN_F + OV);
         const femW = totalWidth - maleW + OV;
         if (maleW >= 500 && maleW <= maxMaleCap && femW >= MIN_F && femW <= maxFemCap) {
-          addPlan([
+          addPlan2([
             { type: "male", width: maleW, xStart: 0, xEnd: maleW, label: "Male" },
             { type: "female", width: femW, xStart: maleW - OV, xEnd: totalWidth, label: "Female" }
           ]);
@@ -308,14 +408,17 @@
         const femW = Math.min(fCap, totalWidth - 500 + OV);
         const maleW = totalWidth - femW + OV;
         if (maleW >= 500 && maleW <= maxMaleCap && femW >= MIN_F && femW <= maxFemCap) {
-          addPlan([
+          addPlan2([
             { type: "male", width: maleW, xStart: 0, xEnd: maleW, label: "Male" },
             { type: "female", width: femW, xStart: maleW - OV, xEnd: totalWidth, label: "Female" }
           ]);
         }
       });
+      const res2 = evaluatePlans(plans2);
+      if (res2) return { bestResult: res2, maxMaleCap, maxFemCap };
     }
 
+    // Tier 3+: Alternating multi-piece chains (k=2 => 3 pieces, etc.) — stop at smallest working k
     if (maxMaleCap > 0 && maxFemCap >= MIN_F) {
       const maxK = Math.min(6, Math.ceil(totalWidth / 1000) + 1);
       for (let k = 2; k <= maxK; k++) {
@@ -324,6 +427,14 @@
         const minReach = k * 500 + numFem * MIN_F - 2 * numFem * OV;
         if (totalWidth > maxReach || totalWidth < minReach) continue;
 
+        const seenK = new Set();
+        const plansK = [];
+        const addPlanK = (pieces) => {
+          if (pieces.some(p => p.width < 1)) return;
+          const key = pieces.map(p => `${p.type}:${p.width}`).join("|");
+          if (!seenK.has(key)) { seenK.add(key); plansK.push(pieces); }
+        };
+
         const sumAll = totalWidth + 2 * numFem * OV;
         maleCaps.forEach(mCap => {
           const totalFemW = Math.max(numFem * MIN_F, sumAll - k * mCap);
@@ -331,7 +442,7 @@
           const valid = pieces.every(p => p.type === "male"
             ? (p.width >= 500 && p.width <= maxMaleCap)
             : (p.width >= MIN_F && p.width <= maxFemCap));
-          if (valid) addPlan(pieces);
+          if (valid) addPlanK(pieces);
         });
         femCaps.forEach(fCap => {
           if (fCap < MIN_F) return;
@@ -341,45 +452,15 @@
           const valid = pieces.every(p => p.type === "male"
             ? (p.width >= 500 && p.width <= maxMaleCap)
             : (p.width >= MIN_F && p.width <= maxFemCap));
-          if (valid) addPlan(pieces);
+          if (valid) addPlanK(pieces);
         });
+
+        const resK = evaluatePlans(plansK);
+        if (resK) return { bestResult: resK, maxMaleCap, maxFemCap };
       }
     }
 
-    let bestResult = null;
-    candidatePlans.forEach(pieces => {
-      const parts = [];
-      pieces.forEach(p => {
-        const hList = p.type === "male" ? maleHeights : femHeights;
-        hList.forEach(hVal => {
-          parts.push({ label: `${p.label} Hood`, w: p.width, h: hVal });
-        });
-      });
-      if (fasciaData) {
-        pieces.forEach(p => {
-          const h = (p.type === "female" && fasciaData.female) ? fasciaData.female.flatLen : fasciaData.flatLen;
-          parts.push({ label: `${p.label} Fascia`, w: p.width, h });
-        });
-      }
-
-      const nesting = computeOptimalSheetNesting(parts, t);
-      if (nesting.groups.length === 0) return;
-
-      const score = { numPieces: pieces.length, totalSheets: nesting.totalSheets, cost: nesting.totalCost };
-      if (!bestResult) {
-        bestResult = { pieces, nesting, score };
-      } else {
-        const fewerPieces = score.numPieces < bestResult.score.numPieces;
-        const samePieces = score.numPieces === bestResult.score.numPieces;
-        const fewerSheets = samePieces && score.totalSheets < bestResult.score.totalSheets;
-        const sameSheetsBetterCost = samePieces && score.totalSheets === bestResult.score.totalSheets && (score.cost - bestResult.score.cost) < -0.005;
-        if (fewerPieces || fewerSheets || sameSheetsBetterCost) {
-          bestResult = { pieces, nesting, score };
-        }
-      }
-    });
-
-    return { bestResult, maxMaleCap, maxFemCap };
+    return { bestResult: null, maxMaleCap, maxFemCap };
   }
 
   Evo.calculateHood = function (totalWidth, endplateSize, hoodOption) {
@@ -522,7 +603,7 @@
   };
 
   // =========================================================================
-  // HOOD SECTION VIEW & PLAN VIEW SVG GENERATORS (from Custom Hood Generator)
+  // HOOD SECTION VIEW & PLAN VIEW SVG GENERATORS
   // =========================================================================
   function buildRoundedSvgPath(pts, radii, toScreen) {
     if (!pts || pts.length < 2) return "";
@@ -580,7 +661,6 @@
     const toS = (wx, wy) => ({ x: wx * scale + panX, y: wy * scale + panY });
     const strokeW = Math.max(2.0, t * scale * 1.4);
 
-    // Endplate outline
     const cLeg = mInt.chamferLeg;
     const epPts = isTwoSided
       ? [
@@ -596,7 +676,6 @@
     const epSvgPts = epPts.map(p => toS(p.x, p.y));
     const epPathD = epSvgPts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
 
-    // Wall & Ceiling lines
     const wallT = toS(0, minY + 14);
     const wallB = toS(0, epVert + 70);
     let ceilSvg = "";
@@ -640,7 +719,6 @@
     const malePathD = traceHood(mExt, false);
     const femPathD = showFemale ? traceHood(fExt, true) : "";
 
-    // Fascia SVG (Male & optional Female)
     let fasciaSvg = "";
     if (fasciaData) {
       const fH = fasciaData.height;
@@ -668,7 +746,6 @@
       `;
     }
 
-    // Dimension helper
     const dimText = (wx, wy, txt, color, anchor = "middle") => {
       const p = toS(wx, wy);
       return `<text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="700" fill="${color}" font-family="sans-serif">${escapeHtml(txt)}</text>`;
