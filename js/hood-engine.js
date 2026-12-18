@@ -68,11 +68,17 @@
     return segSum - totalBD;
   }
 
-  function canPackPartsOnSheet(parts, sheet) {
-    if (parts.length === 0) return true;
+  function packPartsOnSheet(parts, sheet) {
+    if (parts.length === 0) return [];
     if (parts.length === 1) {
       const p = parts[0];
-      return (p.w <= sheet.len && p.h <= sheet.wid) || (p.h <= sheet.len && p.w <= sheet.wid);
+      if (p.w <= sheet.len && p.h <= sheet.wid) {
+        return [{ label: p.label, origW: p.w, origH: p.h, x: 0, y: 0, w: p.w, h: p.h, rotated: false }];
+      }
+      if (p.h <= sheet.len && p.w <= sheet.wid) {
+        return [{ label: p.label, origW: p.w, origH: p.h, x: 0, y: 0, w: p.h, h: p.w, rotated: true }];
+      }
+      return null;
     }
 
     const sheetArea = sheet.len * sheet.wid;
@@ -80,20 +86,24 @@
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
       if (!((p.w <= sheet.len && p.h <= sheet.wid) || (p.h <= sheet.len && p.w <= sheet.wid))) {
-        return false;
+        return null;
       }
       totalArea += p.w * p.h;
     }
-    if (totalArea > sheetArea + 1e-6) return false;
+    if (totalArea > sheetArea + 1e-6) return null;
 
     const tryOrder = (ordered) => {
       const freeRects = [{ x: 0, y: 0, w: sheet.len, h: sheet.wid }];
+      const placements = [];
       for (const p of ordered) {
         let bestIdx = -1;
         let bestOrient = null;
         let bestScore = Infinity;
 
-        const orients = [{ pw: p.w, ph: p.h }, { pw: p.h, ph: p.w }];
+        const orients = [
+          { pw: p.w, ph: p.h, rotated: false },
+          { pw: p.h, ph: p.w, rotated: true }
+        ];
         for (let i = 0; i < freeRects.length; i++) {
           const r = freeRects[i];
           for (const o of orients) {
@@ -108,9 +118,20 @@
           }
         }
 
-        if (bestIdx === -1) return false;
+        if (bestIdx === -1) return null;
 
         const r = freeRects.splice(bestIdx, 1)[0];
+        placements.push({
+          label: p.label,
+          origW: p.w,
+          origH: p.h,
+          x: r.x,
+          y: r.y,
+          w: bestOrient.pw,
+          h: bestOrient.ph,
+          rotated: bestOrient.rotated
+        });
+
         const remRightW = r.w - bestOrient.pw;
         const remBotH = r.h - bestOrient.ph;
 
@@ -122,15 +143,21 @@
           if (remRightW > 0.1) freeRects.push({ x: r.x + bestOrient.pw, y: r.y, w: remRightW, h: bestOrient.ph });
         }
       }
-      return true;
+      return placements;
     };
 
     const byMaxSide = [...parts].sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h));
-    if (tryOrder(byMaxSide)) return true;
+    let res = tryOrder(byMaxSide);
+    if (res) return res;
     const byArea = [...parts].sort((a, b) => (b.w * b.h) - (a.w * a.h));
-    if (tryOrder(byArea)) return true;
+    res = tryOrder(byArea);
+    if (res) return res;
     const byHeight = [...parts].sort((a, b) => b.h - a.h);
     return tryOrder(byHeight);
+  }
+
+  function canPackPartsOnSheet(parts, sheet) {
+    return packPartsOnSheet(parts, sheet) !== null;
   }
 
   function greedyPackSheets(partsList, availableSheets) {
@@ -156,11 +183,13 @@
       if (!bestBatch) {
         return {
           groups: [],
+          instances: [],
           totalCost: 0,
           totalSheets: 0,
           warnings: [`${remaining[0].label} (${remaining[0].w.toFixed(0)} × ${remaining[0].h.toFixed(1)} mm) exceeds sheet dimensions.`]
         };
       }
+      bestBatch.placements = packPartsOnSheet(bestBatch.parts, bestBatch.sheet) || [];
       sheetInstances.push(bestBatch);
       totalCost += bestBatch.sheet.cost;
       bestBatch.parts.forEach(p => {
@@ -177,12 +206,18 @@
       g.qty += 1;
       g.partBundles.push(inst.parts.map(p => `${p.label} (${p.w.toFixed(0)}×${p.h.toFixed(0)})`).join(" + "));
     });
-    return { groups: Array.from(groupMap.values()), totalCost, totalSheets: sheetInstances.length, warnings: [] };
+    return {
+      groups: Array.from(groupMap.values()),
+      instances: sheetInstances,
+      totalCost,
+      totalSheets: sheetInstances.length,
+      warnings: []
+    };
   }
 
   function computeOptimalSheetNesting(partsList, t) {
     const N = partsList.length;
-    if (N === 0) return { groups: [], totalCost: 0, totalSheets: 0, warnings: [] };
+    if (N === 0) return { groups: [], instances: [], totalCost: 0, totalSheets: 0, warnings: [] };
 
     const availableSheets = SHEET_STOCK
       .filter(s => Math.abs(s.t - t) < 0.05)
@@ -191,10 +226,9 @@
     const warnings = [];
     if (availableSheets.length === 0) {
       warnings.push(`No ${t} mm sheets available.`);
-      return { groups: [], totalCost: 0, totalSheets: 0, warnings };
+      return { groups: [], instances: [], totalCost: 0, totalSheets: 0, warnings };
     }
 
-    // Safety fallback for unusually large part counts (>10 parts)
     if (N > 10) {
       return greedyPackSheets(partsList, availableSheets);
     }
@@ -249,14 +283,19 @@
       oversized.forEach(p => {
         warnings.push(`${p.label} (${p.w.toFixed(0)} × ${p.h.toFixed(1)} mm) exceeds ${t} mm sheet dimensions.`);
       });
-      return { groups: [], totalCost: 0, totalSheets: 0, warnings };
+      return { groups: [], instances: [], totalCost: 0, totalSheets: 0, warnings };
     }
 
     const sheetInstances = [];
     let cur = fullMask;
     while (cur > 0) {
       const c = dpChoice[cur];
-      sheetInstances.push(c.entry);
+      const placements = packPartsOnSheet(c.entry.parts, c.entry.sheet) || [];
+      sheetInstances.push({
+        sheet: c.entry.sheet,
+        parts: c.entry.parts,
+        placements
+      });
       cur ^= c.sub;
     }
 
@@ -273,6 +312,7 @@
 
     return {
       groups: Array.from(groupMap.values()),
+      instances: sheetInstances,
       totalCost: dpCost[fullMask],
       totalSheets: sheetInstances.length,
       warnings
@@ -378,13 +418,11 @@
       return bestResult;
     };
 
-    // Tier 1: Single-piece (1M) — return immediately if valid
     if (totalWidth <= maxMaleCap) {
       const res1 = evaluatePlans([[{ type: "male", width: totalWidth, xStart: 0, xEnd: totalWidth, label: "Male" }]]);
       if (res1) return { bestResult: res1, maxMaleCap, maxFemCap };
     }
 
-    // Tier 2: 2-piece (1M + 1F) — return immediately if valid
     if (totalWidth >= 1750 && maxMaleCap > 0 && maxFemCap > 0) {
       const seen2 = new Set();
       const plans2 = [];
@@ -418,7 +456,6 @@
       if (res2) return { bestResult: res2, maxMaleCap, maxFemCap };
     }
 
-    // Tier 3+: Alternating multi-piece chains (k=2 => 3 pieces, etc.) — stop at smallest working k
     if (maxMaleCap > 0 && maxFemCap >= MIN_F) {
       const maxK = Math.min(6, Math.ceil(totalWidth / 1000) + 1);
       for (let k = 2; k <= maxK; k++) {
@@ -603,7 +640,7 @@
   };
 
   // =========================================================================
-  // HOOD SECTION VIEW & PLAN VIEW SVG GENERATORS
+  // HOOD SECTION VIEW, PLAN VIEW & CUTTING PATTERN SVG GENERATORS
   // =========================================================================
   function buildRoundedSvgPath(pts, radii, toScreen) {
     if (!pts || pts.length < 2) return "";
@@ -773,7 +810,7 @@
       `;
 
     return `
-      <svg id="hoodSectionSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;">
+      <svg id="hoodSectionSvg" class="hd-clickable-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;" title="Click to toggle Sheet Cutting Pattern">
         <defs>
           <marker id="hdArrL" markerWidth="7" markerHeight="5" refX="0.5" refY="2.5" orient="auto"><polygon points="7 0, 0 2.5, 7 5" fill="#0f766e" /></marker>
           <marker id="hdArrR" markerWidth="7" markerHeight="5" refX="6.5" refY="2.5" orient="auto"><polygon points="0 0, 7 2.5, 0 5" fill="#0f766e" /></marker>
@@ -860,7 +897,7 @@
     const totalY = boxBotY + 34;
 
     return `
-      <svg id="hoodPlanSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;">
+      <svg id="hoodPlanSvg" class="hd-clickable-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;" title="Click to toggle Sheet Cutting Pattern">
         <line x1="${padL - 20}" y1="${boxTopY - 6}" x2="${(xRight + 20).toFixed(1)}" y2="${boxTopY - 6}" stroke="#94a3b8" stroke-width="1" />
         <text x="${padL - 18}" y="${boxTopY - 12}" font-size="10" fill="#64748b">Wall Face (Top-Down Hood Plan)</text>
         ${maleSvg}
@@ -871,6 +908,107 @@
         <line x1="${xRight.toFixed(1)}" y1="${totalY - 5}" x2="${xRight.toFixed(1)}" y2="${totalY + 5}" stroke="#1e293b" stroke-width="1.3" />
         <rect x="${((xLeft + xRight) / 2 - 115).toFixed(1)}" y="${totalY - 9}" width="230" height="16" fill="#ffffff" />
         <text x="${((xLeft + xRight) / 2).toFixed(1)}" y="${totalY + 3}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="monospace">Overall Hood Width: ${totalW.toFixed(0)} mm</text>
+      </svg>
+    `;
+  };
+
+  function getPieceColors(label) {
+    const l = String(label || "").toLowerCase();
+    if (l.includes("female") && l.includes("fascia")) {
+      return { fill: "rgba(147, 51, 234, 0.16)", stroke: "#9333ea", text: "#6b21a8" };
+    }
+    if (l.includes("fascia")) {
+      return { fill: "rgba(234, 88, 12, 0.16)", stroke: "#ea580c", text: "#9a3412" };
+    }
+    if (l.includes("female")) {
+      return { fill: "rgba(220, 38, 38, 0.16)", stroke: "#dc2626", text: "#991b1b" };
+    }
+    return { fill: "rgba(37, 99, 235, 0.16)", stroke: "#2563eb", text: "#1e40af" };
+  }
+
+  Evo.buildHoodCuttingPatternSVG = function (hoodRes) {
+    const instances = (hoodRes && hoodRes.nesting && hoodRes.nesting.instances) || [];
+    if (!instances.length) {
+      return `<div style="padding:12px;color:#b91c1c;font-size:12px;">No cutting pattern available (sheet size exceeded).</div>`;
+    }
+
+    const svgW = 860;
+    const padL = 56;
+    const padR = 24;
+    const sheetGapY = 58;
+    const headerH = 38;
+    const footerPad = 24;
+
+    const blocks = [];
+    let curY = 12;
+
+    instances.forEach((inst, idx) => {
+      const s = inst.sheet;
+      const placements = inst.placements && inst.placements.length
+        ? inst.placements
+        : (packPartsOnSheet(inst.parts, s) || []);
+      const scale = Math.min((svgW - padL - padR) / s.len, 270 / s.wid);
+      const drawW = s.len * scale;
+      const drawH = s.wid * scale;
+      const sheetX = padL + ((svgW - padL - padR) - drawW) / 2;
+      const sheetY = curY + headerH;
+
+      const sheetArea = s.len * s.wid;
+      const usedArea = placements.reduce((sum, p) => sum + (p.w * p.h), 0);
+      const utilPct = sheetArea > 0 ? ((usedArea / sheetArea) * 100).toFixed(1) : "0.0";
+
+      const partsSvg = placements.map(p => {
+        const px = sheetX + p.x * scale;
+        const py = sheetY + p.y * scale;
+        const pw = p.w * scale;
+        const ph = p.h * scale;
+        const col = getPieceColors(p.label);
+        const dimStr = `${p.origW.toFixed(0)} × ${p.origH.toFixed(1)} mm${p.rotated ? " ↻90°" : ""}`;
+        const cx = px + pw / 2;
+        const cy = py + ph / 2;
+        const fSz = Math.min(11.5, Math.max(8, Math.min(ph * 0.34, pw * 0.085)));
+
+        const textSvg = ph >= 36
+          ? `<text x="${cx.toFixed(1)}" y="${(cy - 5).toFixed(1)}" text-anchor="middle" font-size="${fSz.toFixed(1)}" font-weight="700" fill="${col.text}">${escapeHtml(p.label)}</text>
+             <text x="${cx.toFixed(1)}" y="${(cy + fSz + 1).toFixed(1)}" text-anchor="middle" font-size="${Math.max(8, fSz - 1).toFixed(1)}" font-weight="600" fill="${col.text}" font-family="monospace">${escapeHtml(dimStr)}</text>`
+          : `<text x="${cx.toFixed(1)}" y="${(cy + 3).toFixed(1)}" text-anchor="middle" font-size="${fSz.toFixed(1)}" font-weight="700" fill="${col.text}">${escapeHtml(p.label)} (${escapeHtml(dimStr)})</text>`;
+
+        return `
+          <rect x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" fill="${col.fill}" stroke="${col.stroke}" stroke-width="1.8" />
+          ${textSvg}
+        `;
+      }).join("");
+
+      blocks.push(`
+        <g>
+          <text x="${sheetX.toFixed(1)}" y="${(curY + 14).toFixed(1)}" font-size="12" font-weight="700" fill="#0f172a">
+            Sheet ${idx + 1} of ${instances.length}: ${escapeHtml(s.code)} — ${escapeHtml(s.desc)} (£${s.cost.toFixed(2)} • ${utilPct}% used)
+          </text>
+          <text x="${(sheetX + drawW / 2).toFixed(1)}" y="${(sheetY - 7).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569" font-family="monospace">
+            ${s.len} mm
+          </text>
+          <text x="${(sheetX - 10).toFixed(1)}" y="${(sheetY + drawH / 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569" font-family="monospace" transform="rotate(-90 ${(sheetX - 10).toFixed(1)} ${(sheetY + drawH / 2).toFixed(1)})">
+            ${s.wid} mm
+          </text>
+          <rect x="${sheetX.toFixed(1)}" y="${sheetY.toFixed(1)}" width="${drawW.toFixed(1)}" height="${drawH.toFixed(1)}" fill="url(#offcutHatch)" stroke="#334155" stroke-width="2" />
+          ${partsSvg}
+        </g>
+      `);
+
+      curY = sheetY + drawH + sheetGapY;
+    });
+
+    const totalH = Math.max(180, curY - sheetGapY + footerPad);
+
+    return `
+      <svg id="hoodCuttingPatternSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${totalH.toFixed(0)}" width="100%" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;">
+        <defs>
+          <pattern id="offcutHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="10" height="10" fill="#f8fafc" />
+            <line x1="0" y1="0" x2="0" y2="10" stroke="#e2e8f0" stroke-width="2" />
+          </pattern>
+        </defs>
+        ${blocks.join("")}
       </svg>
     `;
   };
@@ -899,7 +1037,17 @@
         }
         .hd-header h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
         .hd-body { padding: 14px 18px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+        .hd-section-row {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          margin: 2px 0 4px;
+        }
         .hd-section-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: #475569; margin: 2px 0 4px; }
+        .hd-click-hint {
+          font-size: 11px; font-weight: 600; color: #0f766e; background: #f0fdfa;
+          border: 1px solid #99f6e4; padding: 2px 8px; border-radius: 999px;
+        }
+        .hd-clickable-svg:hover { border-color: #0d9488 !important; box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.18); }
+        .hd-cutting-wrap.hidden { display: none; }
         .hd-bom-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .hd-bom-table th { background: #f1f5f9; color: #334155; text-align: left; padding: 6px 8px; border-bottom: 2px solid #cbd5e1; }
         .hd-bom-table td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
@@ -928,6 +1076,7 @@
         <div class="hd-footer">
           <span id="hdFooterNote" style="font-size:11.5px;color:#64748b;"></span>
           <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-teal" id="hdToggleCutBtn">&#9986; Cutting Pattern</button>
             <button type="button" class="btn btn-primary" id="hdDownloadSvgBtn">&#8681; Download SVG</button>
             <button type="button" class="btn btn-dark" id="hdPrintBtn">&#128424; Print Hood Drawing</button>
           </div>
@@ -943,6 +1092,28 @@
       if (e.key === "Escape" && div.classList.contains("active")) close();
     });
 
+    const toggleCuttingPattern = (forceShow) => {
+      const wrap = document.getElementById("hdCuttingWrap");
+      const btn = document.getElementById("hdToggleCutBtn");
+      if (!wrap) return;
+      const shouldShow = (forceShow !== undefined) ? forceShow : wrap.classList.contains("hidden");
+      wrap.classList.toggle("hidden", !shouldShow);
+      if (btn) {
+        btn.innerHTML = shouldShow ? "&#9986; Hide Cutting Pattern" : "&#9986; Cutting Pattern";
+      }
+      if (shouldShow) {
+        wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    };
+
+    document.getElementById("hdToggleCutBtn").addEventListener("click", () => toggleCuttingPattern());
+
+    document.getElementById("hdModalBody").addEventListener("click", e => {
+      if (e.target.closest(".hd-clickable-svg")) {
+        toggleCuttingPattern();
+      }
+    });
+
     document.getElementById("hdDownloadSvgBtn").addEventListener("click", () => {
       const sel = Evo.state.selectedCell;
       const res = sel && sel.result;
@@ -950,10 +1121,23 @@
       if (!h) return;
       const secSvg = document.getElementById("hoodSectionSvg");
       const planSvg = document.getElementById("hoodPlanSvg");
+      const cutWrap = document.getElementById("hdCuttingWrap");
+      const cutSvg = (cutWrap && !cutWrap.classList.contains("hidden")) ? document.getElementById("hoodCuttingPatternSvg") : null;
       if (!secSvg || !planSvg) return;
-      const combined = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 660" width="860" height="660" style="background:#ffffff">
+
+      let totalH = 660;
+      let extraBlock = "";
+      if (cutSvg) {
+        const vb = (cutSvg.getAttribute("viewBox") || "0 0 860 360").split(/\s+/);
+        const cutH = parseFloat(vb[3]) || 360;
+        extraBlock = `<g transform="translate(0,665)">${cutSvg.innerHTML}</g>`;
+        totalH += cutH + 15;
+      }
+
+      const combined = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 ${totalH}" width="860" height="${totalH}" style="background:#ffffff">
         <g transform="translate(0,0)">${secSvg.innerHTML}</g>
         <g transform="translate(0,440)">${planSvg.innerHTML}</g>
+        ${extraBlock}
       </svg>`;
       const blob = new Blob([combined], { type: "image/svg+xml;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -1017,6 +1201,8 @@
       `Hood Drawing — ${h.label} (${res.w} × ${res.h} mm C/O • ${h.totalWidth} mm O/All Width)`;
     document.getElementById("hdFooterNote").textContent =
       `0.9mm Galv (r=3.0mm, k=0.45) • ${pieceSummary} • Nested Material Cost: ${fmtGBP(h.totalCost, false)}`;
+    const toggleBtn = document.getElementById("hdToggleCutBtn");
+    if (toggleBtn) toggleBtn.innerHTML = "&#9986; Cutting Pattern";
 
     const nestRows = h.nesting.groups.map(g => `
       <tr>
@@ -1042,13 +1228,21 @@
       </div>
 
       <div>
-        <div class="hd-section-label">Section Profile (${escapeHtml(h.label)}${h.hasFemale ? " — Male & Female" : " — Single Piece"})</div>
+        <div class="hd-section-row">
+          <div class="hd-section-label">Section Profile (${escapeHtml(h.label)}${h.hasFemale ? " — Male & Female" : " — Single Piece"})</div>
+          <span class="hd-click-hint">Click drawing to view Sheet Cutting Pattern</span>
+        </div>
         ${Evo.buildHoodSectionSVG(h)}
       </div>
 
       <div>
         <div class="hd-section-label">Plan View (Top-Down Width &amp; ${h.hasFemale ? "250mm Overlaps" : "Single Sheet"})</div>
         ${Evo.buildHoodPlanSVG(h)}
+      </div>
+
+      <div id="hdCuttingWrap" class="hd-cutting-wrap hidden">
+        <div class="hd-section-label">Sheet Cutting Pattern (${h.nesting.totalSheets || 0} Sheet${h.nesting.totalSheets === 1 ? "" : "s"} &bull; Hatched = Offcut)</div>
+        ${Evo.buildHoodCuttingPatternSVG(h)}
       </div>
 
       <div>
