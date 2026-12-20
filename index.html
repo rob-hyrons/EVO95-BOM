@@ -4,28 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Securodoor Evo 95 / Evo 75 BOM Cost &amp; Pricing Matrix</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=11" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
-<body class="auth-locked">
-<div id="authGate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-  <form id="authForm" class="auth-card" autocomplete="off">
-    <div class="auth-brand">
-      <div class="brand-icon">RS</div>
-      <div>
-        <h2 id="authTitle">Securodoor Evo BOM</h2>
-        <p>Enter password to access pricing &amp; matrix</p>
-      </div>
-    </div>
-    <div class="auth-input-wrap">
-      <input type="password" id="authPassword" placeholder="Enter password" autofocus required />
-      <button type="button" id="authToggleVisBtn" class="btn auth-vis-btn" title="Show/Hide password">Show</button>
-    </div>
-    <div id="authError" class="auth-error" aria-live="polite"></div>
-    <button type="submit" class="btn btn-primary auth-submit-btn">Unlock</button>
-  </form>
-</div>
-
+<body>
 <div class="app">
   <header>
     <div class="brand">
@@ -41,6 +23,8 @@
       </div>
       <input type="file" id="excelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
       <button class="btn btn-primary" id="importBtn">&#128194; Import Excel (.xlsx)</button>
+      <input type="file" id="stockExcelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
+      <button type="button" class="btn btn-teal" id="importStockBtn" title="Upload an updated Warehouse_Stock Excel workbook (.xlsx) to sync part prices">&#128194; Import Stock (.xlsx)</button>
       <div class="zoom-controls" title="Scale the matrix table in/out or fit to window">
         <button type="button" class="btn btn-dark btn-zoom" id="zoomOutBtn" title="Zoom Out (-10%)">&minus;</button>
         <button type="button" class="btn btn-dark btn-zoom-pct" id="zoomResetBtn" title="Reset Zoom to 100%">100%</button>
@@ -135,8 +119,6 @@
 
     <div class="divider"></div>
 
-    <div class="divider"></div>
-
     <label class="checkbox-label" title="Left-Hand Reveal: Left Endplate becomes Flat (no U-channel), 55mm offset, adds 50x50x5 CS604S1 angle">
       <input type="checkbox" id="revealLeft" />
       Left-Hand Reveal
@@ -183,6 +165,7 @@
       <button class="tab-btn active" data-tab="matrixPanel">Matrix</button>
       <button class="tab-btn" data-tab="lookupPanel">Lookup Tables &amp; Pricing</button>
       <button class="tab-btn" data-tab="formulasPanel">Mfg Formulas</button>
+      <button class="tab-btn" data-tab="imagesPanel">Part Images</button>
     </div>
   </div>
 
@@ -197,8 +180,8 @@
       <div class="inspector">
         <div class="lookup-topbar">
           <div class="info">
-            <strong>Editable Pricing &amp; Lookup Tables</strong>
-            Untick any part to disable it if no longer available, edit Stock Codes, Descriptions, or Prices directly, or export to XLSX (preserving your <code>95-Galv</code>, <code>95-Plastasol</code>, <code>75-22G</code>, <code>75-20G</code>, and <code>End Plate Lookup</code> tabs) for bulk editing and re-import.
+            <strong>Editable Pricing, Lookup Tables &amp; Warehouse Stock Sync</strong>
+            Untick any part to disable it, edit Stock Codes, Descriptions, or Prices directly, or import your <code>Warehouse_Stock.xlsx</code> (or place it at <code>data/Warehouse_Stock.xlsx</code>) to auto-update matching stock code prices.
           </div>
           <div class="actions">
             <span class="unsaved-pill" id="unsavedPill">Unsaved price changes</span>
@@ -210,6 +193,7 @@
           </div>
         </div>
 
+        <div class="card"><h3>BOM Stock Code Cost Check <span class="sub">Comparison between current BOM unit prices and loaded <code>Warehouse_Stock</code> costs</span></h3><table class="data-table" id="stockSyncTable"></table></div>
         <div class="card"><h3>Endplate Height Lookup (<code>End Plate Lookup</code>) <span class="sub">Loaded dynamically from Excel (Col A = Size, Col B = Evo 95 Clear Opening, Col C = Evo 75 Clear Opening)</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
         <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (&pound;)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
         <div class="card"><h3>Motor Lookup Table (<code>Motors</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="motorInspectTable"></table></div>
@@ -262,6 +246,10 @@
       </div>
     </div>
 
+    <div class="view-panel" id="imagesPanel">
+      <div class="inspector" id="imagesInspector"></div>
+    </div>
+
     <aside class="drawer hidden" id="bomDrawer">
       <div class="drawer-header">
         <div>
@@ -277,6 +265,7 @@
           <button class="btn btn-teal" id="openPlanViewBtn">&#128208; Plan View Drawing</button>
           <button class="btn btn-teal" id="openSectionViewBtn">&#128207; Section View Drawing</button>
           <button type="button" class="btn btn-teal" id="openHoodViewBtn">&#128208; Hood Drawing</button>
+          <button type="button" class="btn btn-teal" id="openBomImageLayoutBtn">&#128444; BOM Image Layout</button>
           <button class="btn btn-primary" id="exportSingleBomBtn">&#8681; Export This BOM (CSV)</button>
           <button type="button" class="btn btn-dark" id="printBomPdfBtn" title="Print or Save Selected BOM with Plan &amp; Section Views as PDF">&#128424; Print / PDF</button>
         </div>
@@ -300,18 +289,57 @@
   </div>
 </div>
 
+<!-- BOM Image Layout Modal -->
+<div class="modal-backdrop" id="bomLayoutModal">
+  <div class="modal-card bom-layout-modal-card">
+    <div class="modal-header">
+      <h3 id="bomLayoutModalTitle">Securodoor Evo — BOM Image Layout</h3>
+      <button type="button" class="btn btn-dark" id="closeBomLayoutModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="bomLayoutModalBody"></div>
+    <div class="modal-footer">
+      <span id="bomLayoutModalFooterNote" style="font-size:11.5px;color:var(--text-muted)">Click any part tile to view its full-size image &amp; stock details</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <label class="checkbox-label" style="font-size:11.5px;">
+          <input type="checkbox" id="bomLayoutImagesOnlyToggle" />
+          Only show items with images
+        </label>
+        <button type="button" class="btn btn-dark" id="printBomLayoutBtn">&#128424; Print / PDF Layout</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Part Image Preview Modal -->
+<div class="modal-backdrop" id="partImageModal">
+  <div class="modal-card part-modal-card">
+    <div class="modal-header">
+      <h3 id="partImageModalTitle">Part Image</h3>
+      <button type="button" class="btn btn-dark" id="closePartImageModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="partImageModalBody"></div>
+    <div class="modal-footer">
+      <span id="partImageModalFooterNote" style="font-size:11.5px;color:var(--text-muted)"></span>
+      <button type="button" class="btn btn-teal" id="assignPartImageFromModalBtn">&#128247; Link / Change Image in Part Images</button>
+    </div>
+  </div>
+</div>
+
 <div id="tooltip"></div>
 <div class="drop-overlay" id="dropOverlay">Drop Excel (.xlsx / .xls) workbook to load tables &amp; recalculate</div>
 
 <div id="printSheet" class="print-sheet" aria-hidden="true"></div>
 
-<script src="js/utils.js?v=7"></script>
-<script src="js/data-defaults.js?v=7"></script>
-<script src="js/bom-engine.js?v=7"></script>
-  <script src="js/hood-engine.js?v=8.1"></script>
-<script src="js/excel-io.js?v=7"></script>
-<script src="js/plan-view.js?v=7"></script>
-<script src="js/ui.js?v=7"></script>
-  <script src="js/price-compare.js?v=7"></script>
+<script src="js/utils.js?v=11"></script>
+<script src="js/data-defaults.js?v=11"></script>
+<script src="js/bom-engine.js?v=11"></script>
+<script src="js/hood-engine.js?v=11"></script>
+<script src="js/excel-io.js?v=11"></script>
+<script src="js/stock-sync.js?v=11"></script>
+<script src="js/plan-view.js?v=11"></script>
+<script src="js/part-images.js?v=11"></script>
+<script src="js/bom-image-layout.js?v=11"></script>
+<script src="js/ui.js?v=11"></script>
+<script src="js/price-compare.js?v=11"></script>
 </body>
 </html>
