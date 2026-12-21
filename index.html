@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Securodoor Evo 95 / Evo 75 BOM Cost &amp; Pricing Matrix</title>
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
@@ -75,7 +75,7 @@
 
     <div class="divider"></div>
 
-    <div class="control-group" title="Switch chart lookup between GALV (95-Galv / 75-22G / 75-20G) and PLASTISOL (95-Plastasol)">
+    <div class="control-group" title="Switch chart lookup between GALV and PLASTISOL, and configure Powder Coating">
       <label>Finish:</label>
       <label class="checkbox-label">
         <input type="checkbox" id="finishGalv" checked />
@@ -85,10 +85,17 @@
         <input type="checkbox" id="finishPlastisol" />
         PLASTISOL
       </label>
-      <label class="checkbox-label" title="Powder Coated (GALV only): Adds curtain, bottom lath &amp; guide powder coating costs and uses 1.9375 min/slat">
+      <label class="checkbox-label" title="Powder Coated: Adds Curtain (m², excl. Plastisol), Bottom Rail (m²), Endplates (m²), Guides (m), Angles (m) &amp; Hood/Fascia (m²)">
         <input type="checkbox" id="powderCoated" />
         Powder Coated
       </label>
+      <div class="control-group" title="Select Powder Coating Colour Tier: Base Satin (PC704C0/PC705C0) or All Other Colours (PC706C0/PC707C0)">
+        <label for="powderColour">Colour:</label>
+        <select id="powderColour" disabled>
+          <option value="base" selected>9016 / 9005 / 7016 Satin</option>
+          <option value="other">All Other Colours / Finishes</option>
+        </select>
+      </div>
     </div>
 
     <div class="divider"></div>
@@ -195,11 +202,12 @@
 
         <div class="card"><h3>BOM Stock Code Cost Check <span class="sub">Comparison between current BOM unit prices and loaded <code>Warehouse_Stock</code> costs</span></h3><table class="data-table" id="stockSyncTable"></table></div>
         <div class="card"><h3>Endplate Height Lookup (<code>End Plate Lookup</code>) <span class="sub">Loaded dynamically from Excel (Col A = Size, Col B = Evo 95 Clear Opening, Col C = Evo 75 Clear Opening)</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
+        <div class="card"><h3>Steel Packaging Percentage Lookup (<code>CS000PK</code>) <span class="sub">Added as a % of total material cost across Full Shutter &amp; Part Builds (incl. future Evo 77 &amp; Evo 100)</span></h3><table class="data-table" id="packagingInspectTable"></table></div>
         <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (&pound;)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
         <div class="card"><h3>Motor Lookup Table (<code>Motors</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="motorInspectTable"></table></div>
         <div class="card"><h3>Safety Brake &amp; Shaft Lookup (<code>SafetyB</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Price (&pound;)</span></h3><table class="data-table" id="sbInspectTable"></table></div>
         <div class="card"><h3>Endplate &amp; U-Channel Pricing (<code>Endplates</code>) <span class="sub">Untick to disable &bull; Flat U-Channel Offset = 60mm + Thickness (3mm / 4mm)</span></h3><table class="data-table" id="endplateInspectTable"></table></div>
-        <div class="card"><h3>Component, Curtain, Guide &amp; Fixing Prices <span class="sub">Untick to disable &bull; Edit Stock Code, Description &amp; Unit Price (&pound;)</span></h3><table class="data-table" id="componentInspectTable"></table></div>
+        <div class="card"><h3>Component, Curtain, Guide, Powder Coating &amp; Fixing Prices <span class="sub">Untick to disable &bull; Edit Stock Code, Description &amp; Unit Price (&pound;)</span></h3><table class="data-table" id="componentInspectTable"></table></div>
       </div>
     </div>
 
@@ -220,9 +228,9 @@
               <tr>
                 <td>Curtain Assembly</td>
                 <td>
-                  <strong>Galv / Plastisol:</strong><br>
+                  <strong>Galv / Plastisol (incl. Plastisol + Powder Coated):</strong><br>
                   <span class="formula-box">(Slats * 1.1875) + 42</span><br>
-                  <strong>Powder Coated:</strong><br>
+                  <strong>Powder Coated Curtain (Galv + Powder Coated):</strong><br>
                   <span class="formula-box">(Slats * 1.9375) + 42</span><br>
                 </td>
               </tr>
@@ -330,16 +338,16 @@
 
 <div id="printSheet" class="print-sheet" aria-hidden="true"></div>
 
-<script src="js/utils.js?v=11"></script>
-<script src="js/data-defaults.js?v=11"></script>
-<script src="js/bom-engine.js?v=11"></script>
-<script src="js/hood-engine.js?v=11"></script>
-<script src="js/excel-io.js?v=11"></script>
-<script src="js/stock-sync.js?v=11"></script>
-<script src="js/plan-view.js?v=11"></script>
-<script src="js/part-images.js?v=11"></script>
-<script src="js/bom-image-layout.js?v=11"></script>
-<script src="js/ui.js?v=11"></script>
-<script src="js/price-compare.js?v=11"></script>
+<script src="js/utils.js?v=12"></script>
+<script src="js/data-defaults.js?v=12"></script>
+<script src="js/bom-engine.js?v=12"></script>
+<script src="js/hood-engine.js?v=12"></script>
+<script src="js/excel-io.js?v=12"></script>
+<script src="js/stock-sync.js?v=12"></script>
+<script src="js/plan-view.js?v=12"></script>
+<script src="js/part-images.js?v=12"></script>
+<script src="js/bom-image-layout.js?v=12"></script>
+<script src="js/ui.js?v=12"></script>
+<script src="js/price-compare.js?v=12"></script>
 </body>
 </html>

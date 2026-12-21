@@ -70,8 +70,14 @@ select, input[type="number"], input[type="text"], input[type="password"] {
   border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px;
   font-size: 12px; background: #fff; color: var(--text); font-family: var(--sans);
 }
+select:disabled {
+  opacity: 0.5; cursor: not-allowed; background: #f1f5f9;
+}
 select.axle-active {
   background: #eff6ff; border-color: #2563eb; color: #1e40af; font-weight: 600;
+}
+select.pc-active {
+  background: #f5f3ff; border-color: #7c3aed; color: #5b21b6; font-weight: 600;
 }
 input[type="checkbox"] { accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer; }
 .checkbox-label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; font-weight: 500; white-space: nowrap; }
@@ -188,13 +194,42 @@ table.matrix thead th.col-hover { background: #2563eb; color: #fff; }
 .drawer-tab-btn {
   flex: 1; border: none; background: transparent; padding: 6px 10px; border-radius: 5px;
   font-size: 12px; font-weight: 600; color: var(--text-muted); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
 .drawer-tab-btn.active {
   background: var(--surface); color: var(--primary);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
+.drawer-tab-btn.exp-tab.active {
+  color: #6d28d9;
+}
+.exp-badge {
+  display: inline-block; padding: 1px 5px; border-radius: 999px;
+  font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px;
+  background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd;
+}
 .drawer-pane { display: none; }
 .drawer-pane.active { display: block; }
+
+.powder-calc-controls {
+  background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+}
+.powder-calc-controls .pc-ctrl {
+  display: flex; align-items: center; gap: 6px;
+}
+.powder-calc-controls label {
+  font-size: 11.5px; font-weight: 600; color: #4c1d95; white-space: nowrap;
+}
+.powder-calc-controls input[type="number"] {
+  width: 72px; font-family: var(--mono); font-weight: 600; text-align: right;
+  border-color: #c4b5fd;
+}
+.powder-calc-note {
+  font-size: 11px; color: #5b21b6; line-height: 1.45; margin-bottom: 10px;
+  background: #faf5ff; border: 1px dashed #d8b4fe; border-radius: 6px; padding: 7px 10px;
+}
 
 .mode-banner {
   background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
@@ -232,6 +267,7 @@ table.bom-table td.cb-cell, table.bom-table th.cb-cell { text-align: center; wid
 table.bom-table tr.lookup-row { background: #fefce8; }
 table.bom-table tr.wh-row { background: #f0fdf4; }
 table.bom-table tr.reveal-row { background: #eff6ff; }
+table.bom-table tr.pc-row { background: #faf5ff; }
 table.bom-table tr.wse-row { background: #f0fdfa; }
 table.bom-table tr.omitted-row { opacity: 0.48; background: #f8fafc; }
 table.bom-table tr.deselected-row {
@@ -310,6 +346,7 @@ table.bom-table tr.custom-bom-row { background: #f5f3ff; }
 .pill-waste { background: #ffedd5; color: #9a3412; }
 .pill-up { background: #fef3c7; color: #92400e; }
 .pill-down { background: #dcfce7; color: #166534; }
+.pill-pc { background: #ede9fe; color: #5b21b6; }
 
 .formula-box {
   display: inline-block; font-family: var(--mono); color: #be185d;
