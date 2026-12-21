@@ -79,7 +79,7 @@
       discountPct: parseFloat(document.getElementById("discountPct").value) || 0,
       mfgHourlyRate: mfgRateEl ? (mfgRateEl.value === "" ? 0 : (parseFloat(mfgRateEl.value) || 0)) : 14,
       hoodOption: document.getElementById("hoodOption")?.value || "none",
-      hoodOnly: !!document.getElementById("hoodOnlyFilter")?.checked,
+      hoodOnly: !!document.getElementById("hoodOnlyFilter")?.checked
     };
   }
 
@@ -533,10 +533,17 @@
               const wPillClass = l.waste > 0 ? "pill-waste" : "pill-f";
               const checkedAttr = (!l.omitted && !isDeselected) ? "checked" : "";
               const disabledAttr = l.omitted ? "disabled" : "";
+              const rawCode = String(l.code || "").trim();
+              const hasCode = rawCode && rawCode !== "-" && rawCode !== "---";
+              const lookupCode = rawCode.includes("+") ? rawCode.split("+")[0].trim() : rawCode;
+              const hasImg = hasCode && Evo.hasPartImage && Evo.hasPartImage(lookupCode);
+              const codeCellHtml = hasCode
+                ? `<button type="button" class="stock-code-btn ${hasImg ? "has-img" : ""}" data-part-code="${escapeHtml(lookupCode)}" title="Click to view part image &amp; stock details">${hasImg ? '<span class="cam-ico">&#128247;</span>' : ""}${escapeHtml(rawCode)}</button>`
+                : `<code>-</code>`;
               return `
                 <tr class="${cls}">
                   <td class="cb-cell"><input type="checkbox" class="bom-line-cb" data-line-key="${escapeHtml(l.lineKey)}" ${checkedAttr} ${disabledAttr} /></td>
-                  <td><code>${escapeHtml(l.code || "-")}</code></td>
+                  <td>${codeCellHtml}</td>
                   <td>${escapeHtml(l.desc)}</td>
                   <td class="num">${l.qty}</td>
                   <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
@@ -556,7 +563,7 @@
           <button type="button" class="btn btn-primary" id="addCustomBomLineBtn">
             <span style="font-size:15px;font-weight:700;line-height:1;">+</span> Add Custom Line
           </button>
-          <span style="font-size:11px;color:var(--text-muted);">Untick any row above to exclude it from this BOM total, or add custom items here.</span>
+          <span style="font-size:11px;color:var(--text-muted);">Untick any row to exclude from total, or click a Stock Code to view/assign its image.</span>
         </div>
       </div>
 
@@ -658,6 +665,12 @@
   });
 
   drawerBodyEl.addEventListener("click", e => {
+    const partBtn = e.target.closest("button[data-part-code]");
+    if (partBtn && typeof Evo.openPartImageModal === "function") {
+      Evo.openPartImageModal(partBtn.dataset.partCode);
+      return;
+    }
+
     const dTab = e.target.closest(".drawer-tab-btn");
     if (dTab) {
       drawerBodyEl.querySelectorAll(".drawer-tab-btn").forEach(b => b.classList.remove("active"));
@@ -880,7 +893,7 @@
     addExtraFixed("MT107M1", "somfyDriveWheel", "£ each");
     addExtraFixed("MT111M1", "somfyCrownWheel", "£ each");
     addExtraFixed("MT124M1", "somfyEndCap", "£ each");
-    
+
     // Ellard 230Nm / 350Nm Motor Adaptor Sets & 158mm Wheels
     addExtraFixed("MT925M3", "ellard230Axle4_16", "£ each");
     addExtraFixed("MT928M2", "ellard230Axle4_10", "£ each");
@@ -972,8 +985,54 @@
     return items;
   };
 
+  function renderStockSyncTable() {
+    const table = document.getElementById("stockSyncTable");
+    if (!table) return;
+    const report = Evo.state.stockSyncReport || [];
+    if (!report.length) {
+      table.innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:10px;">No <code>Warehouse_Stock.xlsx</code> loaded yet &mdash; click <strong>Import Stock (.xlsx)</strong> in the header or place <code>data/Warehouse_Stock.xlsx</code> in your repository.</td></tr></tbody>`;
+      return;
+    }
+
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>Stock Code</th>
+          <th>Description</th>
+          <th>Category</th>
+          <th>Status</th>
+          <th class="num">Prev Cost (&pound;)</th>
+          <th class="num">Stock Cost (&pound;)</th>
+          <th>Unit &amp; Conversion</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${report.map(r => {
+          let pillClass = "pill-f";
+          if (r.status === "Matched") pillClass = "pill-h";
+          else if (r.status === "Price Up") pillClass = "pill-up";
+          else if (r.status === "Price Down") pillClass = "pill-down";
+          else if (r.status === "Col H = FALSE") pillClass = "pill-na";
+          return `
+            <tr>
+              <td><code><strong>${escapeHtml(r.code)}</strong></code></td>
+              <td>${escapeHtml(r.desc)}</td>
+              <td>${escapeHtml(r.group || "-")}</td>
+              <td><span class="pill ${pillClass}">${escapeHtml(r.status)}</span></td>
+              <td class="num">${Number(r.oldCost || 0).toFixed(r.oldCost < 0.1 ? 4 : 2)}</td>
+              <td class="num"><strong>${Number(r.newCost || 0).toFixed(r.newCost < 0.1 ? 4 : 2)}</strong></td>
+              <td style="font-size:11px;color:var(--text-muted);">${escapeHtml(r.unit)} &bull; ${escapeHtml(r.note)}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+  }
+
   function renderInspectors() {
     const appData = Evo.state.appData;
+
+    renderStockSyncTable();
 
     // 0. Endplate Height Lookup (Loaded from Excel Col A, Col B = Evo 95, Col C = Evo 75)
     const rangeTable = document.getElementById("endplateRangeInspectTable");
@@ -1353,17 +1412,21 @@
   });
 
   document.getElementById("resetPricesBtn").addEventListener("click", async () => {
-    if (!confirm("Reset all pricing edits and reload defaults from the Excel workbook?")) return;
+    if (!confirm("Reset all pricing edits and reload defaults from the Excel & Warehouse_Stock workbooks?")) return;
     localStorage.removeItem(C.STORAGE_KEY);
     Evo.state.appData = Evo.createDefaultPricingData();
     const autoPath = await Evo.tryAutoLoadExcel();
+    const stockPath = typeof Evo.tryAutoLoadStockWorkbook === "function"
+      ? await Evo.tryAutoLoadStockWorkbook()
+      : null;
     markPricesDirty(false);
     document.getElementById("fileStatusBadge").classList.toggle("missing", !autoPath);
     document.getElementById("fileStatusText").textContent = autoPath
-      ? `Loaded: ${autoPath}`
+      ? `Loaded: ${autoPath}${stockPath ? " + Stock" : ""}`
       : "No Excel Workbook Loaded";
     renderInspectors();
     renderMatrix();
+    if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
   });
 
   // =========================================================================
@@ -1556,6 +1619,13 @@
   document.getElementById("openPlanViewBtn").addEventListener("click", Evo.openPlanViewModal);
   const openSectionBtn = document.getElementById("openSectionViewBtn");
   if (openSectionBtn) openSectionBtn.addEventListener("click", Evo.openSectionViewModal);
+
+  const openBomLayoutBtn = document.getElementById("openBomImageLayoutBtn");
+  if (openBomLayoutBtn) {
+    openBomLayoutBtn.addEventListener("click", () => {
+      if (typeof Evo.openBomImageLayoutModal === "function") Evo.openBomImageLayoutModal();
+    });
+  }
 
   const closePlanModal = () => {
     document.getElementById("planModal").classList.remove("active");
@@ -1790,13 +1860,63 @@
     printBomPdfBtn.addEventListener("click", printSelectedBomPdf);
   }
 
+  function handleImportedStockFile(file) {
+    if (typeof Evo.parseStockFile !== "function") return;
+    Evo.parseStockFile(file, name => {
+      markPricesDirty(true);
+      document.getElementById("fileStatusBadge").classList.remove("missing");
+      const srcName = Evo.state.appData.sourceName && Evo.state.appData.sourceName !== "No Excel Workbook Loaded"
+        ? Evo.state.appData.sourceName
+        : "";
+      document.getElementById("fileStatusText").textContent = srcName
+        ? `Loaded: ${srcName} + Stock (${name})`
+        : `Loaded Stock: ${name}`;
+      renderInspectors();
+      renderMatrix();
+      if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
+    });
+  }
+
   function handleImportedFile(file) {
+    if (typeof XLSX !== "undefined" && typeof Evo.isWarehouseStockWorkbook === "function") {
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+          if (Evo.isWarehouseStockWorkbook(wb)) {
+            if (Evo.parseStockWorkbook(wb, file.name)) {
+              markPricesDirty(true);
+              document.getElementById("fileStatusBadge").classList.remove("missing");
+              document.getElementById("fileStatusText").textContent = `Loaded Stock: ${file.name}`;
+              renderInspectors();
+              renderMatrix();
+              if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
+            }
+          } else {
+            Evo.parseWorkbook(wb, file.name);
+            markPricesDirty(true);
+            document.getElementById("fileStatusBadge").classList.remove("missing");
+            document.getElementById("fileStatusText").textContent = `Loaded: ${file.name}`;
+            renderInspectors();
+            renderMatrix();
+            if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
+          }
+        } catch (err) {
+          console.error(err);
+          alert("Could not parse Excel workbook: " + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
+
     Evo.parseExcelFile(file, name => {
       markPricesDirty(true);
       document.getElementById("fileStatusBadge").classList.remove("missing");
       document.getElementById("fileStatusText").textContent = `Loaded: ${name}`;
       renderInspectors();
       renderMatrix();
+      if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
     });
   }
 
@@ -1807,15 +1927,23 @@
     e.target.value = "";
   });
 
+  const stockExcelInput = document.getElementById("stockExcelInput");
+  const importStockBtn = document.getElementById("importStockBtn");
+  if (importStockBtn && stockExcelInput) {
+    importStockBtn.addEventListener("click", () => stockExcelInput.click());
+    stockExcelInput.addEventListener("change", e => {
+      if (e.target.files && e.target.files[0]) handleImportedStockFile(e.target.files[0]);
+      e.target.value = "";
+    });
+  }
+
   const dropOverlay = document.getElementById("dropOverlay");
   window.addEventListener("dragover", e => {
-    if (document.body.classList.contains("auth-locked")) return;
     e.preventDefault();
     dropOverlay.classList.add("active");
   });
   window.addEventListener("dragleave", e => { if (e.target === dropOverlay) dropOverlay.classList.remove("active"); });
   window.addEventListener("drop", e => {
-    if (document.body.classList.contains("auth-locked")) return;
     e.preventDefault();
     dropOverlay.classList.remove("active");
     if (e.dataTransfer.files && e.dataTransfer.files[0]) handleImportedFile(e.dataTransfer.files[0]);
@@ -1852,7 +1980,7 @@
     renderMatrix();
   });
 
-  ["productType", "motorType", "powderCoated", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode","hoodOption", "hoodOnlyFilter", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
+  ["productType", "motorType", "powderCoated", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "hoodOption", "hoodOnlyFilter", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("change", renderMatrix);
@@ -1867,6 +1995,9 @@
       document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(btn.dataset.tab).classList.add("active");
+      if (btn.dataset.tab === "imagesPanel" && typeof Evo.renderPartImagesManager === "function") {
+        Evo.renderPartImagesManager();
+      }
     });
   });
 
@@ -1956,72 +2087,48 @@
     openDrawer(res);
   });
 
+  Evo.refreshUiAfterImageChange = function () {
+    renderInspectors();
+    if (Evo.state.selectedCell && Evo.state.selectedCell.result) {
+      openDrawer(Evo.state.selectedCell.result);
+    }
+  };
+
   // =========================================================================
-  // STARTUP: PASSWORD GATE + AUTO-FETCH EXCEL + APPLY LOCAL PRICING OVERRIDES
+  // STARTUP: AUTO-FETCH EXCEL, WAREHOUSE_STOCK, PART IMAGES & LOCAL OVERRIDES
   // =========================================================================
-  const ACCESS_PASSWORD = 'SWS321!"\u00A3'; // SWS321!"£
-  const AUTH_SESSION_KEY = "evo95_bom_unlocked_v1";
-
-  function initAuthGate() {
-    const authForm = document.getElementById("authForm");
-    const authInput = document.getElementById("authPassword");
-    const authErr = document.getElementById("authError");
-    const toggleBtn = document.getElementById("authToggleVisBtn");
-
-    if (sessionStorage.getItem(AUTH_SESSION_KEY) === "1") {
-      document.body.classList.remove("auth-locked");
-      return;
-    }
-
-    if (toggleBtn && authInput) {
-      toggleBtn.addEventListener("click", () => {
-        const isPass = authInput.type === "password";
-        authInput.type = isPass ? "text" : "password";
-        toggleBtn.textContent = isPass ? "Hide" : "Show";
-        authInput.focus();
-      });
-    }
-
-    if (authForm && authInput) {
-      authForm.addEventListener("submit", e => {
-        e.preventDefault();
-        if (authInput.value === ACCESS_PASSWORD) {
-          sessionStorage.setItem(AUTH_SESSION_KEY, "1");
-          document.body.classList.remove("auth-locked");
-          if (authErr) authErr.textContent = "";
-          authInput.value = "";
-          applyTableScale();
-        } else {
-          if (authErr) authErr.textContent = "Incorrect password. Please try again.";
-          authInput.select();
-          authInput.focus();
-        }
-      });
-    }
-  }
-
   async function initApp() {
     const badge = document.getElementById("fileStatusBadge");
     const statusText = document.getElementById("fileStatusText");
 
     const loadedPath = await Evo.tryAutoLoadExcel();
+    const stockPath = typeof Evo.tryAutoLoadStockWorkbook === "function"
+      ? await Evo.tryAutoLoadStockWorkbook()
+      : null;
+    if (typeof Evo.loadPartImagesMap === "function") {
+      await Evo.loadPartImagesMap();
+    }
     const hasLocal = applyBrowserSavedPricingIfAny();
 
     if (loadedPath) {
       badge.classList.remove("missing");
-      statusText.textContent = hasLocal
-        ? `Loaded: ${loadedPath} (+ Browser Edits)`
-        : `Loaded: ${loadedPath}`;
+      statusText.textContent = `Loaded: ${loadedPath}` +
+        (stockPath ? ` + Stock` : "") +
+        (hasLocal ? ` (+ Browser Edits)` : "");
     } else {
       badge.classList.add("missing");
-      statusText.textContent = "No Excel Workbook Loaded (Import .xlsx)";
+      statusText.textContent = stockPath
+        ? `Stock: ${stockPath} (Import Charts .xlsx)`
+        : "No Excel Workbook Loaded (Import .xlsx)";
     }
 
     syncPowderCoatedAvailability();
     renderInspectors();
     renderMatrix();
+    if (typeof Evo.renderPartImagesManager === "function") {
+      Evo.renderPartImagesManager();
+    }
   }
 
-  initAuthGate();
   initApp();
 })(window);
