@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Securodoor Evo 95 / Evo 75 BOM Cost &amp; Pricing Matrix</title>
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
@@ -91,7 +91,7 @@
       </label>
       <div class="control-group" title="Select Powder Coating Colour Tier: Base Satin (PC704C0/PC705C0) or All Other Colours (PC706C0/PC707C0)">
         <label for="powderColour">Colour:</label>
-        <select id="powderColour" disabled>
+        <select id="powderColour">
           <option value="base" selected>9016 / 9005 / 7016 Satin</option>
           <option value="other">All Other Colours / Finishes</option>
         </select>
@@ -270,6 +270,7 @@
       <div class="drawer-footer">
         <span id="drawerFooterNote" style="font-size:11px;color:var(--text-muted)"></span>
         <div class="drawer-footer-btns">
+          <button type="button" class="btn" id="openPowderQtyBtn" style="border-color:#c4b5fd;background:#f5f3ff;color:#5b21b6;" title="Open Experimental Powder Coating Powder Quantity (kg) Calculator">&#9879; Powder Qty (kg)</button>
           <button class="btn btn-teal" id="openPlanViewBtn">&#128208; Plan View Drawing</button>
           <button class="btn btn-teal" id="openSectionViewBtn">&#128207; Section View Drawing</button>
           <button type="button" class="btn btn-teal" id="openHoodViewBtn">&#128208; Hood Drawing</button>
@@ -338,16 +339,16 @@
 
 <div id="printSheet" class="print-sheet" aria-hidden="true"></div>
 
-<script src="js/utils.js?v=12"></script>
-<script src="js/data-defaults.js?v=12"></script>
-<script src="js/bom-engine.js?v=12"></script>
-<script src="js/hood-engine.js?v=12"></script>
-<script src="js/excel-io.js?v=12"></script>
-<script src="js/stock-sync.js?v=12"></script>
-<script src="js/plan-view.js?v=12"></script>
-<script src="js/part-images.js?v=12"></script>
-<script src="js/bom-image-layout.js?v=12"></script>
-<script src="js/ui.js?v=12"></script>
-<script src="js/price-compare.js?v=12"></script>
+<script src="js/utils.js?v=13"></script>
+<script src="js/data-defaults.js?v=13"></script>
+<script src="js/bom-engine.js?v=13"></script>
+<script src="js/hood-engine.js?v=13"></script>
+<script src="js/excel-io.js?v=13"></script>
+<script src="js/stock-sync.js?v=13"></script>
+<script src="js/plan-view.js?v=13"></script>
+<script src="js/part-images.js?v=13"></script>
+<script src="js/bom-image-layout.js?v=13"></script>
+<script src="js/ui.js?v=13"></script>
+<script src="js/price-compare.js?v=13"></script>
 </body>
 </html>
