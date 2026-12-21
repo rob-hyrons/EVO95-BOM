@@ -214,13 +214,20 @@
       });
     }
 
-    (appData.sbShafts || []).forEach(sh => {
+(appData.sbShafts || []).forEach(sh => {
       const rawCode = String(sh.code || sh.shaftToSuit || "").trim();
       const primaryCode = rawCode.split("+")[0].trim().toUpperCase();
+      const is30cDisc = norm(sh.driveshaft) === "30c";
       const row = stockMap.get(primaryCode);
-      recordCheck(rawCode, sh.desc, "SB Shaft", "£ each", sh.price, row, newCost => {
-        sh.price = newCost;
-      });
+      recordCheck(
+        primaryCode,
+        is30cDisc ? (sh.desc || "").replace(/^SB Shaft/i, "SB Disc") : sh.desc,
+        is30cDisc ? "SB Disc (×2)" : "SB Shaft",
+        "£ each",
+        sh.price,
+        row,
+        newCost => { sh.price = newCost; }
+      );
     });
 
     // 4. Endplates & U-Channels

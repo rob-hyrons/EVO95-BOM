@@ -135,7 +135,7 @@
     return sameTier.length ? sameTier[0] : null;
   }
 
-  function resolveSafetyBrake(sbName, axleSize) {
+function resolveSafetyBrake(sbName, axleSize) {
     const appData = Evo.state.appData;
     if (!sbName || sbName === "-" || sbName === "---") return null;
     const target = norm(sbName).replace(/^ta\s+/, "");
@@ -147,17 +147,25 @@
       sh => norm(sh.driveshaft) === norm(sb.driveshaft) && norm(sh.axleSize) === norm(sbAxleStr)
     ) || null;
 
+    const is30c = norm(sb.driveshaft) === "30c";
     const sbEnabled = sb.enabled !== false;
     const shaftEnabled = shaft ? shaft.enabled !== false : false;
-    const baseEnabled = appData.sbBaseShaft ? appData.sbBaseShaft.enabled !== false : false;
+    const baseObj = appData.sbBaseShaft || null;
+    const baseEnabled = baseObj ? baseObj.enabled !== false : false;
 
-    let shaftPrice = (shaft && shaftEnabled) ? shaft.price : 0;
-    const shaftCode = shaft ? (shaft.code || shaft.shaftToSuit) : "";
-    const shaftDesc = shaft ? (shaft.desc || `SB Shaft (${sb.name} / ${axleSize})`) : `SB Shaft (${sb.name} / ${axleSize})`;
-    if (norm(sb.driveshaft) === "30c" && appData.sbBaseShaft && baseEnabled) {
-      shaftPrice += appData.sbBaseShaft.price;
-    }
-    return { sb, sbEnabled, shaft, shaftEnabled, shaftCode, shaftDesc, shaftPrice };
+    const rawCode = shaft ? String(shaft.code || shaft.shaftToSuit || "").trim() : "";
+    const discCode = rawCode ? rawCode.split("+")[0].trim() : "";
+    const discPrice = (shaft && shaftEnabled) ? shaft.price : 0;
+    const basePrice = (is30c && baseObj && baseEnabled) ? baseObj.price : 0;
+    const discQty = is30c ? 2 : 1;
+
+    const shaftCode = is30c ? discCode : rawCode;
+    const shaftDesc = shaft
+      ? (is30c ? (shaft.desc || `SB Disc (${sb.name} / ${axleSize})`).replace(/^SB Shaft/i, "SB Disc") : (shaft.desc || `SB Shaft (${sb.name} / ${axleSize})`))
+      : `${is30c ? "SB Disc" : "SB Shaft"} (${sb.name} / ${axleSize})`;
+    const shaftPrice = (discPrice * discQty) + basePrice;
+
+    return { sb, sbEnabled, is30c, shaft, shaftEnabled, discCode, discPrice, discQty, baseObj, baseEnabled, shaftCode, shaftDesc, shaftPrice };
   }
 
   function calcHalfFullWaste(cutLenMm, stockLenM, pricePerM, includeWaste) {
@@ -809,12 +817,59 @@
           ruleClass = "pill-na";
           wasteRule = "Disabled";
         }
-      } else if (isSbShaftLookup) {
+} else if (isSbShaftLookup) {
+        if (sbRes && sbRes.sbEnabled && sbRes.is30c) {
+          // 1) Two discs (SD141B1 / SD141B2 / SD141B3 / SD141B4)
+          const hasDisc = !!(sbRes.shaft && sbRes.shaftEnabled);
+          const dCode = sbRes.discCode || "DISC";
+          const dQty = hasDisc ? 2 : 0;
+          const dCost = hasDisc ? (dQty * sbRes.shaft.price) : 0;
+          materialTotal += dCost;
+          lines.push({
+            code: dCode,
+            desc: hasDisc ? sbRes.shaftDesc : `${sbRes.shaftDesc} (Disabled / N/A)`,
+            qty: dQty,
+            lenMm: 0,
+            matCost: dCost,
+            waste: 0,
+            lineTotal: dCost,
+            ruleTag: hasDisc ? "Lookup (SB Disc ×2)" : "Disabled (N/A)",
+            ruleClass: hasDisc ? "pill-l" : "pill-na",
+            wasteRule: hasDisc ? "No waste" : "Disabled",
+            omitted: !hasDisc,
+            rowTypeClass: "lookup-row"
+          });
+
+          // 2) Separate 30c base shaft (SD141B0)
+          const bObj = sbRes.baseObj;
+          const hasBase = !!(bObj && sbRes.baseEnabled);
+          const bCode = bObj ? (bObj.code || "SD141B0") : "SD141B0";
+          const bDesc = bObj ? (bObj.desc || "Shaft for 1/2 RD") : "Shaft for 1/2 RD";
+          const bQty = hasBase ? 1 : 0;
+          const bCost = hasBase ? bObj.price : 0;
+          materialTotal += bCost;
+          lines.push({
+            code: bCode,
+            desc: hasBase ? bDesc : `${bDesc} (Disabled / N/A)`,
+            qty: bQty,
+            lenMm: 0,
+            matCost: bCost,
+            waste: 0,
+            lineTotal: bCost,
+            ruleTag: hasBase ? "Lookup (30c Shaft)" : "Disabled (N/A)",
+            ruleClass: hasBase ? "pill-l" : "pill-na",
+            wasteRule: hasBase ? "No waste" : "Disabled",
+            omitted: !hasBase,
+            rowTypeClass: "lookup-row"
+          });
+          continue;
+        }
+
         rowTypeClass = "lookup-row";
-        if (sbRes && sbRes.sbEnabled && sbRes.shaftPrice > 0) {
+        if (sbRes && sbRes.sbEnabled && sbRes.shaft && sbRes.shaftEnabled) {
           displayCode = sbRes.shaftCode || "SHAFT";
           displayDesc = sbRes.shaftDesc;
-          matCost = sbRes.shaftPrice;
+          matCost = sbRes.shaft.price;
           ruleTag = "Lookup (SB Shaft)";
           ruleClass = "pill-l";
         } else {
@@ -827,6 +882,7 @@
           ruleClass = "pill-na";
           wasteRule = "Disabled";
         }
+      }
       } else if (isMotorLookup) {
         rowTypeClass = "lookup-row";
         if (motorObj) {

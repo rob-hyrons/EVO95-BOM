@@ -522,10 +522,10 @@
         { code: "SD210B1", axleSize: '4" 16', shaftToSuit: "SD210B1", desc: 'SB Shaft (4" 16 / 18s)', price: 10.19, driveshaft: "18s", enabled: true },
         { code: "SD200B0", axleSize: '4" 10', shaftToSuit: "SD200B0", desc: 'SB Shaft (4" 10 / 18s)', price: 13.00, driveshaft: "18s", enabled: true },
         { code: "SD220B0", axleSize: '5" 10', shaftToSuit: "SD220B0", desc: 'SB Shaft (5" 10 / 18s)', price: 13.00, driveshaft: "18s", enabled: true },
-        { code: "SD141B1+SD141B0", axleSize: '4" 16', shaftToSuit: "SD141B1+SD141B0", desc: 'SB Shaft (4" 16 / 30c)', price: 11.52, driveshaft: "30c", enabled: true },
-        { code: "SD141B2+SD141B0", axleSize: '4" 10', shaftToSuit: "SD141B2+SD141B0", desc: 'SB Shaft (4" 10 / 30c)', price: 13.80, driveshaft: "30c", enabled: true },
-        { code: "SD141B3+SD141B0", axleSize: '5" 10', shaftToSuit: "SD141B3+SD141B0", desc: 'SB Shaft (5" 10 / 30c)', price: 13.66, driveshaft: "30c", enabled: true },
-        { code: "SD141B4+SD141B0", axleSize: '5.5" 6swg', shaftToSuit: "SD141B4+SD141B0", desc: 'SB Shaft (5.5" 6swg / 30c)', price: 15.50, driveshaft: "30c", enabled: true }
+{ code: "SD141B1", axleSize: '4" 16', shaftToSuit: "SD141B1", desc: 'SB Disc (4" 16 / 30c)', price: 0.85, driveshaft: "30c", enabled: true },
+        { code: "SD141B2", axleSize: '4" 10', shaftToSuit: "SD141B2", desc: 'SB Disc (4" 10 / 30c)', price: 1.99, driveshaft: "30c", enabled: true },
+        { code: "SD141B3", axleSize: '5" 10', shaftToSuit: "SD141B3", desc: 'SB Disc (5" 10 / 30c)', price: 1.92, driveshaft: "30c", enabled: true },
+        { code: "SD141B4", axleSize: '5.5" 6swg', shaftToSuit: "SD141B4", desc: 'SB Disc (5.5" 6swg / 30c)', price: 2.84, driveshaft: "30c", enabled: true }
       ],
       sbBaseShaft: { code: "SD141B0", desc: "Shaft for 1/2 RD", price: 9.82, enabled: true },
       // Populated dynamically from the "End Plate Lookup" Excel tab

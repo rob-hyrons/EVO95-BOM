@@ -1128,14 +1128,18 @@
             <td class="num"><input type="number" class="price-input" step="0.01" min="0" data-edit-group="sb" data-field="price" data-idx="${idx}" value="${s.price.toFixed(2)}" /></td>
           </tr>`;
         }).join("")}
-        ${appData.sbShafts.map((sh, idx) => {
+${appData.sbShafts.map((sh, idx) => {
           const en = sh.enabled !== false;
+          const is30c = norm(sh.driveshaft) === "30c";
+          const displayCode = String(sh.code || sh.shaftToSuit || "").split("+")[0].trim();
+          const typeLabel = is30c ? "SB Disc (×2/shaft)" : "SB Shaft";
+          const descVal = is30c ? (sh.desc || "").replace(/^SB Shaft/i, "SB Disc") : (sh.desc || sh.shaftToSuit);
           return `
           <tr class="${en ? "" : "disabled-row"}">
             <td class="cb-col"><input type="checkbox" class="enable-cb" data-edit-group="sbShaft" data-idx="${idx}" ${en ? "checked" : ""} /></td>
-            <td>SB Shaft</td>
-            <td><input type="text" class="text-input code-in" data-edit-group="sbShaft" data-field="code" data-idx="${idx}" value="${escapeHtml(sh.code || sh.shaftToSuit)}" /></td>
-            <td><input type="text" class="text-input desc-in" data-edit-group="sbShaft" data-field="desc" data-idx="${idx}" value="${escapeHtml(sh.desc || sh.shaftToSuit)}" /></td>
+            <td>${typeLabel}</td>
+            <td><input type="text" class="text-input code-in" data-edit-group="sbShaft" data-field="code" data-idx="${idx}" value="${escapeHtml(displayCode)}" /></td>
+            <td><input type="text" class="text-input desc-in" data-edit-group="sbShaft" data-field="desc" data-idx="${idx}" value="${escapeHtml(descVal)}" /></td>
             <td>${escapeHtml(sh.axleSize)}</td>
             <td>${escapeHtml(sh.driveshaft)}</td>
             <td class="num"><input type="number" class="price-input" step="0.01" min="0" data-edit-group="sbShaft" data-field="price" data-idx="${idx}" value="${sh.price.toFixed(2)}" /></td>
