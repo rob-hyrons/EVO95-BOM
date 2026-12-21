@@ -882,7 +882,7 @@ function resolveSafetyBrake(sbName, axleSize) {
           ruleClass = "pill-na";
           wasteRule = "Disabled";
         }
-      }
+      
       } else if (isMotorLookup) {
         rowTypeClass = "lookup-row";
         if (motorObj) {
