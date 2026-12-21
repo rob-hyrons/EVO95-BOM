@@ -48,6 +48,9 @@
 
   const hoodCache = new Map();
 
+  Evo.getHoodSheetStock = function () { return SHEET_STOCK; };
+  Evo.clearHoodCache = function () { hoodCache.clear(); };
+
   function getEvoSetback(size) {
     if (EVO_SETBACKS[size] !== undefined) return EVO_SETBACKS[size];
     if (size <= 325) return 100;
