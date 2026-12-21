@@ -135,7 +135,7 @@
     return sameTier.length ? sameTier[0] : null;
   }
 
-function resolveSafetyBrake(sbName, axleSize) {
+  function resolveSafetyBrake(sbName, axleSize) {
     const appData = Evo.state.appData;
     if (!sbName || sbName === "-" || sbName === "---") return null;
     const target = norm(sbName).replace(/^ta\s+/, "");
@@ -161,7 +161,7 @@ function resolveSafetyBrake(sbName, axleSize) {
 
     const shaftCode = is30c ? discCode : rawCode;
     const shaftDesc = shaft
-      ? (is30c ? (shaft.desc || `SB Disc (${sb.name} / ${axleSize})`).replace(/^SB Shaft/i, "SB Disc") : (shaft.desc || `SB Shaft (${sb.name} / ${axleSize})`))
+      ? (is30c ? (shaft.desc || `SB Shaft (${sb.name} / ${axleSize})`).replace(/^SB Shaft/i, "SB Disc") : (shaft.desc || `SB Shaft (${sb.name} / ${axleSize})`))
       : `${is30c ? "SB Disc" : "SB Shaft"} (${sb.name} / ${axleSize})`;
     const shaftPrice = (discPrice * discQty) + basePrice;
 
@@ -299,7 +299,7 @@ function resolveSafetyBrake(sbName, axleSize) {
     return { size: chosenSize, plate60, isHalfBrake, left, right, totalPrice };
   }
 
-  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated, spec) {
+  function calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoatedCurtain, spec) {
     const wM = w / 1000;
     const hangDown = spec ? spec.hangDownMm : (C.HANG_DOWN_MM !== undefined ? C.HANG_DOWN_MM : 100);
     const guideHeightM = (h + hangDown) / 1000;
@@ -308,9 +308,9 @@ function resolveSafetyBrake(sbName, axleSize) {
     const isAxleOnly = axleMode === "full" || axleMode === "no_ep" || axleMode === "no_sb";
     const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
 
-    // Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated)
-    const assemblyRate = isPowderCoated ? 1.9375 : 1.1875;
-    const assemblyLabel = isPowderCoated ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
+    // Curtain Assembly: Slats * 1.1875 + 42 (Galv / Plastisol) or Slats * 1.9375 + 42 (Powder Coated Curtain)
+    const assemblyRate = isPowderCoatedCurtain ? 1.9375 : 1.1875;
+    const assemblyLabel = isPowderCoatedCurtain ? "Curtain Assembly (Powder Coated)" : "Curtain Assembly";
     const assemblyFormula = `(${slatQty} * ${assemblyRate}) + 42`;
     const assemblyTotalTime = (slatQty * assemblyRate) + 42;
 
@@ -484,7 +484,9 @@ function resolveSafetyBrake(sbName, axleSize) {
     const spec = Evo.getProductSpec(product);
 
     const finish = opts.finish === "plastisol" ? "plastisol" : "galv";
-    const isPowderCoated = !!(opts.powderCoated && finish === "galv");
+    const isPowderCoated = !!opts.powderCoated;
+    const powderColour = opts.powderColour === "other" ? "other" : "base";
+    const isPowderCoatedCurtain = isPowderCoated && finish !== "plastisol";
     const motorType = opts.motorType === "somfy" ? "somfy" : "nrg";
     const maxAllowedW = C.MAX_WIDTH_MM || 7000;
     const hangDown = spec.hangDownMm;
@@ -634,6 +636,8 @@ function resolveSafetyBrake(sbName, axleSize) {
       const isSbShaftLookup = rk === "LOOKUP_SB_SHAFT";
       const isMotorLookup = rk === "LOOKUP_MOTOR";
 
+      // CS000PK Steel Packaging is now computed at the end as a % of total material cost
+      if (rk === "CS000PK") continue;
       if (rk === "WI258WS") continue;
       if (rk === "CS100RR" && (isEvo75 || (opts.wirelessSafetyEdge && !isAxleOnly))) continue;
       if (isEvo75 && (isCollar || rk === "CS955B0" || rk === "CS952S1_AXLE" || rk === "CS958E0_SPARE")) continue;
@@ -641,7 +645,6 @@ function resolveSafetyBrake(sbName, axleSize) {
 
       if (isCurtainOnly) {
         const allowedInCurtainOnly =
-          rk === "CS000PK" ||
           rk === "CS100RR" ||
           rk === "CS950S1" ||
           rk === "CS953S0" ||
@@ -818,9 +821,8 @@ function resolveSafetyBrake(sbName, axleSize) {
           ruleClass = "pill-na";
           wasteRule = "Disabled";
         }
-} else if (isSbShaftLookup) {
+      } else if (isSbShaftLookup) {
         if (sbRes && sbRes.sbEnabled && sbRes.is30c) {
-          // 1) Two discs (SD141B1 / SD141B2 / SD141B3 / SD141B4)
           const hasDisc = !!(sbRes.shaft && sbRes.shaftEnabled);
           const dCode = sbRes.discCode || "DISC";
           const dQty = hasDisc ? 2 : 0;
@@ -841,7 +843,6 @@ function resolveSafetyBrake(sbName, axleSize) {
             rowTypeClass: "lookup-row"
           });
 
-          // 2) Separate 30c base shaft (SD141B0)
           const bObj = sbRes.baseObj;
           const hasBase = !!(bObj && sbRes.baseEnabled);
           const bCode = bObj ? (bObj.code || "SD141B0") : "SD141B0";
@@ -883,7 +884,6 @@ function resolveSafetyBrake(sbName, axleSize) {
           ruleClass = "pill-na";
           wasteRule = "Disabled";
         }
-      
       } else if (isMotorLookup) {
         rowTypeClass = "lookup-row";
         if (motorObj) {
@@ -901,21 +901,6 @@ function resolveSafetyBrake(sbName, axleSize) {
           ruleTag = "Disabled (N/A)";
           ruleClass = "pill-na";
           wasteRule = "Disabled";
-        }
-      } else if (rk === "CS000PK") {
-        if (isEvo75) {
-          const pkEn = epExtra.evo75PackagingEnabled !== false;
-          displayCode = epExtra.evo75PackagingCode || "CS000PK";
-          displayDesc = epExtra.evo75PackagingDesc || "Steel Packaging (Evo 75)";
-          qty = pkEn ? 1 : 0;
-          matCost = pkEn ? (epExtra.evo75PackagingPrice !== undefined ? epExtra.evo75PackagingPrice : 7.93) : 0;
-          omitted = !pkEn;
-          ruleTag = pkEn ? "Evo 75 Packaging" : "Disabled (N/A)";
-          ruleClass = pkEn ? "pill-f" : "pill-na";
-        } else {
-          matCost = Evo.computeFixedCost(r);
-          waste = opts.includeWaste ? (r.waste || 0) : 0;
-          wasteRule = waste > 0 ? "BOM fixed" : "No waste";
         }
       } else if (rk === "CS952S1_ATT") {
         rowTypeClass = "wh-row";
@@ -1492,8 +1477,8 @@ function resolveSafetyBrake(sbName, axleSize) {
           "Somfy Motor (1)"
         );
       }
-      
-if (!isSomfyMotor && motorIs230Plus) {
+
+      if (!isSomfyMotor && motorIs230Plus) {
         const is350Motor = motorTorqueMax >= 350 || norm(motorNameRaw).includes("350") || norm(motorNameRaw).includes("300");
         const tierPrefix = is350Motor ? "ellard350" : "ellard230";
         const tierLabel = is350Motor ? "350Nm" : "230Nm";
@@ -1518,7 +1503,6 @@ if (!isSomfyMotor && motorIs230Plus) {
           );
         }
       }
-      
 
       if (includeSafetyBrake && sbRes && sbRes.sb && sbRes.sbEnabled) {
         if (endplateRes.isHalfBrake) {
@@ -1679,72 +1663,213 @@ if (!isSomfyMotor && motorIs230Plus) {
       if (opts.revealRight) addRevealSide("Right");
     }
 
-    // Powder Coating Costs (Galv only)
-    if (isPowderCoated) {
-      if (!isAxleOnly) {
-        const pcCurtainEn = epExtra.pcCurtainEnabled !== false;
-        const curtainAreaM2 = (slatQty * spec.slatPitchMm * curtainWidthMm) / 1e6;
-        const pcCurtainRate = epExtra.pcCurtainPricePerM2 !== undefined ? epExtra.pcCurtainPricePerM2 : 6.92;
-        const pcCurtainCost = pcCurtainEn ? (curtainAreaM2 * pcCurtainRate) : 0;
-        materialTotal += pcCurtainCost;
-        lines.push({
-          code: epExtra.pcCurtainCode || "PC-CURTAIN",
-          desc: epExtra.pcCurtainDesc || "Powder Coating — Curtain (per m²)",
-          qty: pcCurtainEn ? Number(curtainAreaM2.toFixed(2)) : 0,
-          lenMm: 0,
-          matCost: pcCurtainCost,
-          waste: 0,
-          lineTotal: pcCurtainCost,
-          ruleTag: pcCurtainEn ? `${curtainAreaM2.toFixed(2)}m² × £${pcCurtainRate.toFixed(2)}` : "Disabled (N/A)",
-          ruleClass: pcCurtainEn ? "pill-w" : "pill-na",
-          wasteRule: pcCurtainEn ? "No waste" : "Disabled",
-          omitted: !pcCurtainEn,
-          rowTypeClass: "reveal-row"
-        });
+    // =========================================================================
+    // POWDER COATING PRICING (Base Satin PC704C0/PC705C0 vs Other PC706C0/PC707C0)
+    // Curtain (m², excl. Plastisol), Bottom Rail (m²), Endplates (m²),
+    // Guides (linear m), Angles (linear m). (Hood & Fascia m² added in hood-engine.js)
+    // =========================================================================
+    const curtainAreaM2 = (slatQty * spec.slatPitchMm * curtainWidthMm) / 1e6;
+    const bottomRailGirthM = spec.bottomRailGirthM || (isEvo75 ? 0.20 : 0.25);
+    const bottomRailAreaM2 = (curtainWidthMm / 1000) * bottomRailGirthM;
+    const singleGuideMm = effectiveH + guideBelling;
+    const totalGuideMm = 2 * singleGuideMm;
+    const leftAngleMm = opts.revealLeft ? effectiveH : (effectiveH + endplateRes.size);
+    const rightAngleMm = opts.revealRight ? effectiveH : (effectiveH + endplateRes.size);
+    const revealAngleCount = (opts.revealLeft ? 1 : 0) + (opts.revealRight ? 1 : 0);
+    const revealAngleTotalMm = revealAngleCount * (effectiveH + endplateRes.size);
+    const totalAngleMm = leftAngleMm + rightAngleMm + revealAngleTotalMm;
 
-        const pcBotEn = epExtra.pcBottomLathEnabled !== false;
-        const pcBotRate = epExtra.pcBottomLathPricePerM !== undefined ? epExtra.pcBottomLathPricePerM : 1.73;
-        const pcBotCost = pcBotEn ? ((curtainWidthMm / 1000) * pcBotRate) : 0;
+    if (isPowderCoated) {
+      const useOtherCol = powderColour === "other";
+      const pcM2Code = useOtherCol ? (epExtra.pcOtherM2Code || "PC706C0") : (epExtra.pcBaseM2Code || "PC704C0");
+      const pcM2Rate = useOtherCol
+        ? (epExtra.pcOtherM2Price !== undefined ? epExtra.pcOtherM2Price : 6.91)
+        : (epExtra.pcBaseM2Price !== undefined ? epExtra.pcBaseM2Price : 3.77);
+      const pcM2Enabled = useOtherCol ? (epExtra.pcOtherM2Enabled !== false) : (epExtra.pcBaseM2Enabled !== false);
+
+      const pcLinCode = useOtherCol ? (epExtra.pcOtherLinearCode || "PC707C0") : (epExtra.pcBaseLinearCode || "PC705C0");
+      const pcLinRate = useOtherCol
+        ? (epExtra.pcOtherLinearPrice !== undefined ? epExtra.pcOtherLinearPrice : 1.73)
+        : (epExtra.pcBaseLinearPrice !== undefined ? epExtra.pcBaseLinearPrice : 0.63);
+      const pcLinEnabled = useOtherCol ? (epExtra.pcOtherLinearEnabled !== false) : (epExtra.pcBaseLinearEnabled !== false);
+      const pcColLabel = useOtherCol ? "Other" : "9016/9005/7016";
+
+      if (!isAxleOnly) {
+        if (finish !== "plastisol") {
+          const pcCurtainCost = pcM2Enabled ? (curtainAreaM2 * pcM2Rate) : 0;
+          materialTotal += pcCurtainCost;
+          lines.push({
+            code: pcM2Code,
+            desc: `Powder Coating — Curtain (${pcColLabel})`,
+            qty: pcM2Enabled ? Number(curtainAreaM2.toFixed(2)) : 0,
+            lenMm: 0,
+            matCost: pcCurtainCost,
+            waste: 0,
+            lineTotal: pcCurtainCost,
+            ruleTag: pcM2Enabled ? `${curtainAreaM2.toFixed(2)}m² × £${pcM2Rate.toFixed(2)}` : "Disabled (N/A)",
+            ruleClass: pcM2Enabled ? "pill-pc" : "pill-na",
+            wasteRule: pcM2Enabled ? "No waste" : "Disabled",
+            omitted: !pcM2Enabled,
+            rowTypeClass: "pc-row"
+          });
+        }
+
+        const pcBotCost = pcM2Enabled ? (bottomRailAreaM2 * pcM2Rate) : 0;
         materialTotal += pcBotCost;
         lines.push({
-          code: epExtra.pcBottomLathCode || "PC-BOTTOM",
-          desc: epExtra.pcBottomLathDesc || "Powder Coating — Bottom Lath (per m)",
-          qty: pcBotEn ? 1 : 0,
-          lenMm: pcBotEn ? curtainWidthMm : 0,
+          code: pcM2Code,
+          desc: `Powder Coating — Bottom Rail (${pcColLabel})`,
+          qty: pcM2Enabled ? Number(bottomRailAreaM2.toFixed(2)) : 0,
+          lenMm: pcM2Enabled ? curtainWidthMm : 0,
           matCost: pcBotCost,
           waste: 0,
           lineTotal: pcBotCost,
-          ruleTag: pcBotEn ? `W+${spec.curtainOverhangMm} @ £${pcBotRate.toFixed(2)}/m` : "Disabled (N/A)",
-          ruleClass: pcBotEn ? "pill-w" : "pill-na",
-          wasteRule: pcBotEn ? "No waste" : "Disabled",
-          omitted: !pcBotEn,
-          rowTypeClass: "reveal-row"
+          ruleTag: pcM2Enabled
+            ? `${bottomRailAreaM2.toFixed(2)}m² (${(bottomRailGirthM * 1000).toFixed(0)}mm×${curtainWidthMm}) × £${pcM2Rate.toFixed(2)}`
+            : "Disabled (N/A)",
+          ruleClass: pcM2Enabled ? "pill-pc" : "pill-na",
+          wasteRule: pcM2Enabled ? "No waste" : "Disabled",
+          omitted: !pcM2Enabled,
+          rowTypeClass: "pc-row"
+        });
+      }
+
+      if (!isCurtainOnly && includeEndplates) {
+        const epCount = (endplateRes.left.enabled ? 1 : 0) + (endplateRes.right.enabled ? 1 : 0);
+        const epAreaM2 = epCount * (endplateRes.size / 1000) * (endplateRes.size / 1000);
+        const pcEpCost = (pcM2Enabled && epCount > 0) ? (epAreaM2 * pcM2Rate) : 0;
+        materialTotal += pcEpCost;
+        lines.push({
+          code: pcM2Code,
+          desc: `Powder Coating — End Plates (${pcColLabel})`,
+          qty: (pcM2Enabled && epCount > 0) ? Number(epAreaM2.toFixed(2)) : 0,
+          lenMm: endplateRes.size,
+          matCost: pcEpCost,
+          waste: 0,
+          lineTotal: pcEpCost,
+          ruleTag: (pcM2Enabled && epCount > 0)
+            ? `${epAreaM2.toFixed(2)}m² (${epCount}×${endplateRes.size}×${endplateRes.size}) × £${pcM2Rate.toFixed(2)}`
+            : "Disabled (N/A)",
+          ruleClass: (pcM2Enabled && epCount > 0) ? "pill-pc" : "pill-na",
+          wasteRule: (pcM2Enabled && epCount > 0) ? "No waste" : "Disabled",
+          omitted: !pcM2Enabled || epCount === 0,
+          rowTypeClass: "pc-row"
         });
       }
 
       if (!isPartialBuild) {
-        const pcGuideEn = epExtra.pcGuidesEnabled !== false;
-        const singleGuideMm = effectiveH + guideBelling;
-        const totalGuideMm = 2 * singleGuideMm;
-        const pcGuideRate = epExtra.pcGuidesPricePerM !== undefined ? epExtra.pcGuidesPricePerM : 1.73;
-        const pcGuideCost = pcGuideEn ? ((totalGuideMm / 1000) * pcGuideRate) : 0;
+        const pcGuideCost = pcLinEnabled ? ((totalGuideMm / 1000) * pcLinRate) : 0;
         materialTotal += pcGuideCost;
         lines.push({
-          code: epExtra.pcGuidesCode || "PC-GUIDES",
-          desc: epExtra.pcGuidesDesc || "Powder Coating — Guides (per m)",
-          qty: pcGuideEn ? 2 : 0,
-          lenMm: pcGuideEn ? totalGuideMm : 0,
+          code: pcLinCode,
+          desc: `Powder Coating — Guides (${pcColLabel})`,
+          qty: pcLinEnabled ? 2 : 0,
+          lenMm: pcLinEnabled ? totalGuideMm : 0,
           matCost: pcGuideCost,
           waste: 0,
           lineTotal: pcGuideCost,
-          ruleTag: pcGuideEn ? `2×(H+${hangDown + guideBelling}) @ £${pcGuideRate.toFixed(2)}/m` : "Disabled (N/A)",
-          ruleClass: pcGuideEn ? "pill-h" : "pill-na",
-          wasteRule: pcGuideEn ? "No waste" : "Disabled",
-          omitted: !pcGuideEn,
-          rowTypeClass: "reveal-row"
+          ruleTag: pcLinEnabled ? `2×(H+${hangDown + guideBelling}) @ £${pcLinRate.toFixed(2)}/m` : "Disabled (N/A)",
+          ruleClass: pcLinEnabled ? "pill-pc" : "pill-na",
+          wasteRule: pcLinEnabled ? "No waste" : "Disabled",
+          omitted: !pcLinEnabled,
+          rowTypeClass: "pc-row"
+        });
+
+        const angleCount = 2 + revealAngleCount;
+        const pcAngleCost = pcLinEnabled ? ((totalAngleMm / 1000) * pcLinRate) : 0;
+        materialTotal += pcAngleCost;
+        lines.push({
+          code: pcLinCode,
+          desc: `Powder Coating — Angles (${pcColLabel})`,
+          qty: pcLinEnabled ? angleCount : 0,
+          lenMm: pcLinEnabled ? totalAngleMm : 0,
+          matCost: pcAngleCost,
+          waste: 0,
+          lineTotal: pcAngleCost,
+          ruleTag: pcLinEnabled ? `${(totalAngleMm / 1000).toFixed(2)}m (${angleCount} angles) @ £${pcLinRate.toFixed(2)}/m` : "Disabled (N/A)",
+          ruleClass: pcLinEnabled ? "pill-pc" : "pill-na",
+          wasteRule: pcLinEnabled ? "No waste" : "Disabled",
+          omitted: !pcLinEnabled,
+          rowTypeClass: "pc-row"
         });
       }
     }
+
+    // =========================================================================
+    // STEEL PACKAGING (CS000PK) — Percentage of Total Material Cost (All Builds)
+    // =========================================================================
+    const pkgRate = Evo.getPackagingRateForProduct(product);
+    const pkgEnabled = pkgRate && pkgRate.enabled !== false;
+    const pkgPct = pkgRate ? (Number(pkgRate.pct) || 0) : 18;
+    const nonPkgMatTotal = materialTotal;
+    const pkgCost = pkgEnabled ? (nonPkgMatTotal * (pkgPct / 100)) : 0;
+    materialTotal += pkgCost;
+    lines.push({
+      code: (pkgRate && pkgRate.code) || "CS000PK",
+      desc: `${(pkgRate && pkgRate.desc) || "Steel Packaging"} (${pkgPct}%)`,
+      qty: pkgEnabled ? 1 : 0,
+      lenMm: 0,
+      matCost: pkgCost,
+      waste: 0,
+      lineTotal: pkgCost,
+      ruleTag: pkgEnabled ? `${pkgPct}% of £${nonPkgMatTotal.toFixed(2)}` : "Disabled (N/A)",
+      ruleClass: pkgEnabled ? "pill-f" : "pill-na",
+      wasteRule: pkgEnabled ? "No waste" : "Disabled",
+      omitted: !pkgEnabled,
+      rowTypeClass: "",
+      isPackagingLine: true,
+      packagingPct: pkgPct
+    });
+
+    // =========================================================================
+    // EXPERIMENTAL POWDER QUANTITY SURFACE AREA BREAKDOWN (Entire Door, Both Sides)
+    // =========================================================================
+    const guidePerimM = spec.guidePerimeterM || (isEvo75 ? 0.25 : 0.288);
+    const anglePerimM = spec.anglePerimeterM || 0.25;
+    const revealPerimM = C.REVEAL_ANGLE_PERIMETER_M || 0.20;
+
+    const curtainBothSidesM2 = curtainAreaM2 * 2;
+    const guidesBothSidesM2 = (totalGuideMm / 1000) * guidePerimM;
+    const mainAnglesBothSidesM2 = ((leftAngleMm + rightAngleMm) / 1000) * anglePerimM;
+    const revealAnglesBothSidesM2 = (revealAngleTotalMm / 1000) * revealPerimM;
+    const endplatesBothSidesM2 = 2 * 2 * (endplateRes.size / 1000) * (endplateRes.size / 1000);
+
+    const powderSurfaceItems = [
+      {
+        part: finish === "plastisol" ? "Curtain (Both Sides — Plastisol Excl. Note)" : "Curtain (Both Sides)",
+        detail: `2 × ${slatQty} slats × ${spec.slatPitchMm}mm × ${curtainWidthMm}mm`,
+        areaM2: curtainBothSidesM2
+      },
+      {
+        part: "Bottom Rail (All Faces)",
+        detail: `${(curtainWidthMm / 1000).toFixed(2)}m × ${(bottomRailGirthM * 1000).toFixed(0)}mm girth`,
+        areaM2: bottomRailAreaM2
+      },
+      {
+        part: "Guide Channels (Both Sides)",
+        detail: `2 × ${(singleGuideMm / 1000).toFixed(2)}m × ${(guidePerimM * 1000).toFixed(0)}mm girth (in+out)`,
+        areaM2: guidesBothSidesM2
+      },
+      {
+        part: "Support Angles (Both Sides)",
+        detail: `${((leftAngleMm + rightAngleMm) / 1000).toFixed(2)}m × ${(anglePerimM * 1000).toFixed(0)}mm girth (in+out)`,
+        areaM2: mainAnglesBothSidesM2
+      }
+    ];
+    if (revealAnglesBothSidesM2 > 0) {
+      powderSurfaceItems.push({
+        part: "Reveal Angles (Both Sides)",
+        detail: `${(revealAngleTotalMm / 1000).toFixed(2)}m × ${(revealPerimM * 1000).toFixed(0)}mm girth (in+out)`,
+        areaM2: revealAnglesBothSidesM2
+      });
+    }
+    powderSurfaceItems.push({
+      part: "End Plates (Both Sides)",
+      detail: `2 plates × 2 sides × ${endplateRes.size}×${endplateRes.size}mm`,
+      areaM2: endplatesBothSidesM2
+    });
+
+    const powderTotalAreaM2 = powderSurfaceItems.reduce((s, it) => s + it.areaM2, 0);
 
     const occCounts = {};
     lines.forEach(l => {
@@ -1760,7 +1885,7 @@ if (!isSomfyMotor && motorIs230Plus) {
     const retailPrice = netCost / (1 - dFrac);
 
     const hasSafetyBrake = includeSafetyBrake && !!(sbRes && sbRes.sb && sbRes.sbEnabled);
-    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoated, spec);
+    const mfg = calculateManufacturingTime(w, h, opts, slatQty, axleSizeRaw, axleObj, motorIs230Plus, hasSafetyBrake, isPowderCoatedCurtain, spec);
 
     const displayPrice = Evo.state.activePriceView === "net"
       ? netCost
@@ -1780,6 +1905,8 @@ if (!isSomfyMotor && motorIs230Plus) {
       angleThickMm: spec.angleThickMm,
       finish,
       powderCoated: isPowderCoated,
+      powderColour,
+      isPowderCoatedCurtain,
       motorType,
       w, h,
       effectiveH,
@@ -1831,6 +1958,10 @@ if (!isSomfyMotor && motorIs230Plus) {
       mfgCost: mfg.totalCost,
       mfgRatePerHr: mfg.hourlyRate,
       mfgBreakdown: mfg.breakdown,
+      powderSurfaceCalc: {
+        items: powderSurfaceItems,
+        totalAreaM2: powderTotalAreaM2
+      },
       lines
     };
   };

@@ -18,7 +18,10 @@
     slatPitchMm: 75,
     guideStockM: 5.0,
     windGuideStockM: 8.0,
-    bottomRailStockM: 8.0
+    bottomRailStockM: 8.0,
+    bottomRailGirthM: 0.20, // 75mm T-section developed surface girth (m)
+    guidePerimeterM: 0.25,  // 65mm channel both sides: 2*(65+30+30) = 250mm
+    anglePerimeterM: 0.25   // 75x50 angle both sides: 2*(75+50) = 250mm
   };
 
   Evo.PRODUCT_SPECS = {
@@ -32,7 +35,10 @@
       curtainOverhangMm: 109, // 54.5mm each side
       slatPitchMm: 95,
       guideStockM: 8.0,
-      bottomRailStockM: 8.0
+      bottomRailStockM: 8.0,
+      bottomRailGirthM: 0.25, // 95mm bottom bar developed surface girth (m)
+      guidePerimeterM: 0.288, // 80mm channel both sides: 2*(80+32+32) = 288mm
+      anglePerimeterM: 0.25   // 75x50 angle both sides: 2*(75+50) = 250mm
     },
     evo75_22g: Object.assign({
       id: "evo75_22g",
@@ -61,6 +67,7 @@
     CHANNEL_80_STOCK_M: 8.0,
     CHANNEL_65_STOCK_M: 5.0,
     REVEAL_ANGLE_STOCK_M: 8.0,
+    REVEAL_ANGLE_PERIMETER_M: 0.20, // 50x50x5 angle both sides: 2*(50+50) = 200mm
     GRID_WIDTHS: GRID_WIDTHS,
     GRID_HEIGHTS: GRID_HEIGHTS,
     AXLE_MODE_LABELS: {
@@ -76,6 +83,27 @@
       "Securodoor-Pricing-Lookup.xlsx",
       "data/BOM.xlsx"
     ]
+  };
+
+  Evo.defaultPackagingRates = function () {
+    return [
+      { id: "evo75",  slatProfile: "75",  label: "Evo 75 (75mm Slat — 22G & 20G)", code: "CS000PK", desc: "Steel Packaging — Evo 75",            pct: 11, enabled: true },
+      { id: "evo95",  slatProfile: "95",  label: "Evo 95 (95mm Slat)",             code: "CS000PK", desc: "Steel Packaging — Evo 95",            pct: 18, enabled: true },
+      { id: "evo77",  slatProfile: "77",  label: "Evo 77 (77mm Slat — Future)",    code: "CS000PK", desc: "Steel Packaging — Evo 77 (Future)",   pct: 20, enabled: true },
+      { id: "evo100", slatProfile: "100", label: "Evo 100 (100mm Slat — Future)",  code: "CS000PK", desc: "Steel Packaging — Evo 100 (Future)",  pct: 18, enabled: true }
+    ];
+  };
+
+  Evo.getPackagingRateForProduct = function (productId) {
+    const appData = Evo.state && Evo.state.appData;
+    const rates = (appData && Array.isArray(appData.packagingRates)) ? appData.packagingRates : Evo.defaultPackagingRates();
+    let targetId = "evo95";
+    if (productId === "evo75_22g" || productId === "evo75_20g" || productId === "evo75") targetId = "evo75";
+    else if (productId === "evo77") targetId = "evo77";
+    else if (productId === "evo100") targetId = "evo100";
+    return rates.find(r => r.id === targetId) || rates.find(r => r.id === "evo95") || {
+      id: targetId, slatProfile: "95", label: "Evo 95", code: "CS000PK", desc: "Steel Packaging", pct: 18, enabled: true
+    };
   };
 
   Evo.defaultExtraPrices = function () {
@@ -190,9 +218,8 @@
       somfyEndCapDesc: "end cap for motor LT50",
       somfyEndCapPrice: 0.39,
       somfyEndCapEnabled: true,
-      
-// Ellard 230Nm / 350Nm Motor Adaptor Sets & 158mm Wheels (by Axle)
-      
+
+      // Ellard 230Nm / 350Nm Motor Adaptor Sets & 158mm Wheels (by Axle)
       ellard230Axle4_16Code: "MT925M3",
       ellard230Axle4_16Desc: 'Ellard Adaptor Set for 4" 16swg 230Nm',
       ellard230Axle4_16Price: 7.89,
@@ -242,7 +269,6 @@
       ellard350Axle66Desc: '158mm Crown wheel (6 & 5/8" 6swg)',
       ellard350Axle66Price: 209.94,
       ellard350Axle66Enabled: true,
-      
 
       m6NylockNutCode: "WI091WS",
       m6NylockNutDesc: "M6 nylock nut",
@@ -365,20 +391,26 @@
       evo75GripBagPrice: 0.01,
       evo75GripBagEnabled: true,
 
-      pcCurtainCode: "PC-CURTAIN",
-      pcCurtainDesc: "Powder Coating — Curtain (per m²)",
-      pcCurtainPricePerM2: 6.92,
-      pcCurtainEnabled: true,
+      // Powder Coating Rates (Base Satin vs All Other Colours)
+      pcBaseM2Code: "PC704C0",
+      pcBaseM2Desc: "9016/9005/7016 Satin m2 cost",
+      pcBaseM2Price: 3.77,
+      pcBaseM2Enabled: true,
 
-      pcBottomLathCode: "PC-BOTTOM",
-      pcBottomLathDesc: "Powder Coating — Bottom Lath (per m)",
-      pcBottomLathPricePerM: 1.73,
-      pcBottomLathEnabled: true,
+      pcBaseLinearCode: "PC705C0",
+      pcBaseLinearDesc: "9016/9005/7016 Satin Linear mtr cost",
+      pcBaseLinearPrice: 0.63,
+      pcBaseLinearEnabled: true,
 
-      pcGuidesCode: "PC-GUIDES",
-      pcGuidesDesc: "Powder Coating — Guides (per m)",
-      pcGuidesPricePerM: 1.73,
-      pcGuidesEnabled: true
+      pcOtherM2Code: "PC706C0",
+      pcOtherM2Desc: "All other colours / finishes m2 cost",
+      pcOtherM2Price: 6.91,
+      pcOtherM2Enabled: true,
+
+      pcOtherLinearCode: "PC707C0",
+      pcOtherLinearDesc: "All other colours / finishes Linear mtr",
+      pcOtherLinearPrice: 1.73,
+      pcOtherLinearEnabled: true
     };
   };
 
@@ -400,6 +432,17 @@
 
   Evo.normalizeAppData = function (data) {
     data.extraPrices = Object.assign(Evo.defaultExtraPrices(), data.extraPrices || {});
+
+    const defPkg = Evo.defaultPackagingRates();
+    if (!Array.isArray(data.packagingRates) || !data.packagingRates.length) {
+      data.packagingRates = defPkg;
+    } else {
+      const existingById = new Map(data.packagingRates.map(p => [p.id, p]));
+      data.packagingRates = defPkg.map(d => {
+        const cur = existingById.get(d.id);
+        return cur ? Object.assign({}, d, cur) : d;
+      });
+    }
 
     if (Array.isArray(data.axles)) {
       data.axles.forEach(a => {
@@ -496,6 +539,7 @@
     const data = {
       sourceName: "No Excel Workbook Loaded",
       extraPrices: Evo.defaultExtraPrices(),
+      packagingRates: Evo.defaultPackagingRates(),
       axles: [
         { code: "AX130R0", size: "102 x 1.5", desc: '4" Barrel 16swg Self Colour (6.0m)', barLenM: 6.0, barPrice: 29.70, pricePerM: 4.95, enabled: true },
         { code: "AX130R1", size: "102 x 3", desc: '4" Barrel 10swg Self Colour (6.1m)', barLenM: 6.1, barPrice: 42.60, pricePerM: 42.60 / 6.1, enabled: true },
@@ -522,13 +566,12 @@
         { code: "SD210B1", axleSize: '4" 16', shaftToSuit: "SD210B1", desc: 'SB Shaft (4" 16 / 18s)', price: 10.19, driveshaft: "18s", enabled: true },
         { code: "SD200B0", axleSize: '4" 10', shaftToSuit: "SD200B0", desc: 'SB Shaft (4" 10 / 18s)', price: 13.00, driveshaft: "18s", enabled: true },
         { code: "SD220B0", axleSize: '5" 10', shaftToSuit: "SD220B0", desc: 'SB Shaft (5" 10 / 18s)', price: 13.00, driveshaft: "18s", enabled: true },
-{ code: "SD141B1", axleSize: '4" 16', shaftToSuit: "SD141B1", desc: 'SB Disc (4" 16 / 30c)', price: 0.85, driveshaft: "30c", enabled: true },
+        { code: "SD141B1", axleSize: '4" 16', shaftToSuit: "SD141B1", desc: 'SB Disc (4" 16 / 30c)', price: 0.85, driveshaft: "30c", enabled: true },
         { code: "SD141B2", axleSize: '4" 10', shaftToSuit: "SD141B2", desc: 'SB Disc (4" 10 / 30c)', price: 1.99, driveshaft: "30c", enabled: true },
         { code: "SD141B3", axleSize: '5" 10', shaftToSuit: "SD141B3", desc: 'SB Disc (5" 10 / 30c)', price: 1.92, driveshaft: "30c", enabled: true },
         { code: "SD141B4", axleSize: '5.5" 6swg', shaftToSuit: "SD141B4", desc: 'SB Disc (5.5" 6swg / 30c)', price: 2.84, driveshaft: "30c", enabled: true }
       ],
       sbBaseShaft: { code: "SD141B0", desc: "Shaft for 1/2 RD", price: 9.82, enabled: true },
-      // Populated dynamically from the "End Plate Lookup" Excel tab
       endplateRanges: [],
       endplateRangesByProduct: {
         evo95: [],
@@ -554,7 +597,6 @@
           450: { code: "CS573S0", desc: "60mm x 440mm x 48mm U-channel", lenMm: 440, price: 16.07, enabled: true }
         }
       },
-      // Populated dynamically from the "95-Galv", "95-Plastasol", "75-22G", "75-20G" Excel tabs
       chartsByProduct: {
         evo95: { galv: null, plastisol: null },
         evo75_22g: { galv: null, plastisol: null },
@@ -612,6 +654,11 @@
     tableZoom: 1,
     hasUnsavedPrices: false,
     nextCustomId: 1,
+    powderCalc: {
+      microns: 100,
+      specificGravity: 1.5,
+      transferEffPct: 85
+    },
     drawerState: {
       cellKey: null,
       deselectedKeys: new Set(),

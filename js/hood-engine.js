@@ -610,6 +610,17 @@
     const hasFemale = pieces.some(p => p.type === "female");
     if (fasciaData && !hasFemale) fasciaData.female = null;
 
+    let hoodAreaM2 = 0;
+    let fasciaAreaM2 = 0;
+    pieces.forEach(p => {
+      const hHood = p.type === "male" ? maleFlat : femaleFlat;
+      hoodAreaM2 += (p.width * hHood) / 1e6;
+      if (fasciaData) {
+        const hFascia = (p.type === "female" && fasciaData.female) ? fasciaData.female.flatLen : fasciaData.flatLen;
+        fasciaAreaM2 += (p.width * hFascia) / 1e6;
+      }
+    });
+
     const result = {
       hoodOption,
       label: HOOD_LABELS[hoodOption],
@@ -633,6 +644,8 @@
       fasciaData,
       fasciaFlat: fasciaData ? fasciaData.flatLen : 0,
       fasciaFemaleFlat: (fasciaData && fasciaData.female) ? fasciaData.female.flatLen : 0,
+      hoodAreaM2,
+      fasciaAreaM2,
       pieces,
       nesting,
       totalCost: nesting.totalCost
@@ -1224,9 +1237,9 @@
         <div class="plan-dim-badge">End Plate: <strong>${h.endplateSize} mm</strong></div>
         <div class="plan-dim-badge">Overall Width: <strong>${h.totalWidth} mm</strong></div>
         <div class="plan-dim-badge">Makeup: <strong>${escapeHtml(pieceSummary)}</strong></div>
-        <div class="plan-dim-badge">Male Flat: <strong>${h.maleFlat.toFixed(1)} mm</strong></div>
+        <div class="plan-dim-badge">Male Flat: <strong>${h.maleFlat.toFixed(1)} mm</strong> (Hood ${h.hoodAreaM2.toFixed(2)} m²)</div>
         ${h.hasFemale ? `<div class="plan-dim-badge">Female Flat: <strong>${h.femaleFlat.toFixed(1)} mm</strong></div>` : ""}
-        ${h.includeFascia ? `<div class="plan-dim-badge">Fascia Flat: <strong>${h.fasciaFlat.toFixed(1)} mm${h.hasFemale ? ` / F: ${h.fasciaFemaleFlat.toFixed(1)} mm` : ""}</strong></div>` : ""}
+        ${h.includeFascia ? `<div class="plan-dim-badge">Fascia Flat: <strong>${h.fasciaFlat.toFixed(1)} mm${h.hasFemale ? ` / F: ${h.fasciaFemaleFlat.toFixed(1)} mm` : ""}</strong> (${h.fasciaAreaM2.toFixed(2)} m²)</div>` : ""}
         <div class="plan-dim-badge">Hood BOM Cost: <strong style="color:#065f46">${fmtGBP(h.totalCost, false)}</strong></div>
       </div>
 
@@ -1287,7 +1300,8 @@
     bindHoodButton();
   }
 
-  // Hook into Evo.calculateBOM so existing files need minimal changes
+  // Hook into Evo.calculateBOM to append Hood & Fascia sheets, their Powder Coating (m²),
+  // their surface area to the Powder Qty calculator, and recalculate CS000PK packaging %
   const baseCalculateBOM = Evo.calculateBOM;
   if (typeof baseCalculateBOM === "function") {
     Evo.calculateBOM = function (w, h, opts) {
@@ -1304,6 +1318,24 @@
       if ((!hoodOption || hoodOption === "none") && !hoodOnly) {
         return res;
       }
+
+      const isPowderCoated = (opts && opts.powderCoated !== undefined)
+        ? !!opts.powderCoated
+        : !!res.powderCoated;
+      const powderColour = (opts && opts.powderColour !== undefined)
+        ? opts.powderColour
+        : (res.powderColour || document.getElementById("powderColour")?.value || "base");
+
+      const epExtra = Evo.state.appData.extraPrices || {};
+      const useOtherCol = powderColour === "other";
+      const pcM2Code = useOtherCol ? (epExtra.pcOtherM2Code || "PC706C0") : (epExtra.pcBaseM2Code || "PC704C0");
+      const pcM2Rate = useOtherCol
+        ? (epExtra.pcOtherM2Price !== undefined ? epExtra.pcOtherM2Price : 6.91)
+        : (epExtra.pcBaseM2Price !== undefined ? epExtra.pcBaseM2Price : 3.77);
+      const pcM2Enabled = useOtherCol
+        ? (epExtra.pcOtherM2Enabled !== false)
+        : (epExtra.pcBaseM2Enabled !== false);
+      const pcColLabel = useOtherCol ? "Other" : "9016/9005/7016";
 
       const hoodLines = [];
       let hoodCost = 0;
@@ -1347,6 +1379,66 @@
               rowTypeClass: ""
             });
           }
+
+          // Powder Coating for Hood (m²) and Fascia (m²)
+          if (isPowderCoated && hoodRes.hoodAreaM2 > 0) {
+            const pcHoodCost = pcM2Enabled ? (hoodRes.hoodAreaM2 * pcM2Rate) : 0;
+            hoodCost += pcHoodCost;
+            hoodLines.push({
+              code: pcM2Code,
+              desc: `Powder Coating — Hood (${pcColLabel})`,
+              qty: pcM2Enabled ? Number(hoodRes.hoodAreaM2.toFixed(2)) : 0,
+              lenMm: 0,
+              matCost: pcHoodCost,
+              waste: 0,
+              lineTotal: pcHoodCost,
+              ruleTag: pcM2Enabled ? `${hoodRes.hoodAreaM2.toFixed(2)}m² × £${pcM2Rate.toFixed(2)}` : "Disabled (N/A)",
+              ruleClass: pcM2Enabled ? "pill-pc" : "pill-na",
+              wasteRule: pcM2Enabled ? "No waste" : "Disabled",
+              omitted: !pcM2Enabled,
+              rowTypeClass: "pc-row"
+            });
+
+            if (hoodRes.includeFascia && hoodRes.fasciaAreaM2 > 0) {
+              const pcFasciaCost = pcM2Enabled ? (hoodRes.fasciaAreaM2 * pcM2Rate) : 0;
+              hoodCost += pcFasciaCost;
+              hoodLines.push({
+                code: pcM2Code,
+                desc: `Powder Coating — Fascia (${pcColLabel})`,
+                qty: pcM2Enabled ? Number(hoodRes.fasciaAreaM2.toFixed(2)) : 0,
+                lenMm: 0,
+                matCost: pcFasciaCost,
+                waste: 0,
+                lineTotal: pcFasciaCost,
+                ruleTag: pcM2Enabled ? `${hoodRes.fasciaAreaM2.toFixed(2)}m² × £${pcM2Rate.toFixed(2)}` : "Disabled (N/A)",
+                ruleClass: pcM2Enabled ? "pill-pc" : "pill-na",
+                wasteRule: pcM2Enabled ? "No waste" : "Disabled",
+                omitted: !pcM2Enabled,
+                rowTypeClass: "pc-row"
+              });
+            }
+          }
+
+          // Update experimental powder quantity surface area breakdown
+          if (res.powderSurfaceCalc && hoodRes.hoodAreaM2 > 0) {
+            const hoodBothSides = hoodRes.hoodAreaM2 * 2;
+            res.powderSurfaceCalc.items.push({
+              part: `Hood (${hoodRes.label})`,
+              detail: `${hoodRes.hoodAreaM2.toFixed(3)} m² × 2 (both sides)`,
+              areaM2: hoodBothSides
+            });
+            res.powderSurfaceCalc.totalAreaM2 += hoodBothSides;
+
+            if (hoodRes.includeFascia && hoodRes.fasciaAreaM2 > 0) {
+              const fasciaBothSides = hoodRes.fasciaAreaM2 * 2;
+              res.powderSurfaceCalc.items.push({
+                part: "Fascia",
+                detail: `${hoodRes.fasciaAreaM2.toFixed(3)} m² × 2 (both sides)`,
+                areaM2: fasciaBothSides
+              });
+              res.powderSurfaceCalc.totalAreaM2 += fasciaBothSides;
+            }
+          }
         }
       } else if (hoodOnly) {
         hoodLines.push({
@@ -1371,8 +1463,30 @@
         res.wasteTotal = 0;
         res.bomCost = hoodCost;
       } else {
-        res.lines = res.lines.concat(hoodLines);
-        res.materialTotal += hoodCost;
+        const nonPkgLines = [];
+        let pkgLine = null;
+        res.lines.forEach(l => {
+          if (l.isPackagingLine) pkgLine = l;
+          else nonPkgLines.push(l);
+        });
+
+        const combinedLines = nonPkgLines.concat(hoodLines);
+        const nonPkgMatTotal = combinedLines.reduce((sum, l) => sum + (l.omitted ? 0 : (l.matCost || 0)), 0);
+
+        if (pkgLine) {
+          if (!pkgLine.omitted && pkgLine.packagingPct > 0) {
+            const newPkgCost = nonPkgMatTotal * (pkgLine.packagingPct / 100);
+            pkgLine.matCost = newPkgCost;
+            pkgLine.lineTotal = newPkgCost;
+            pkgLine.ruleTag = `${pkgLine.packagingPct}% of £${nonPkgMatTotal.toFixed(2)}`;
+          }
+          combinedLines.push(pkgLine);
+          res.materialTotal = nonPkgMatTotal + (pkgLine.omitted ? 0 : pkgLine.matCost);
+        } else {
+          res.materialTotal = nonPkgMatTotal;
+        }
+
+        res.lines = combinedLines;
         res.bomCost = res.materialTotal + res.wasteTotal;
       }
 

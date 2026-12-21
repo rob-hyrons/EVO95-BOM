@@ -214,7 +214,7 @@
       });
     }
 
-(appData.sbShafts || []).forEach(sh => {
+    (appData.sbShafts || []).forEach(sh => {
       const rawCode = String(sh.code || sh.shaftToSuit || "").trim();
       const primaryCode = rawCode.split("+")[0].trim().toUpperCase();
       const is30cDisc = norm(sh.driveshaft) === "30c";
@@ -243,14 +243,13 @@
       });
     });
 
-    // 5. All Editable Components (Evo 95, Evo 75 22G/20G, Somfy, Ellard, WSE, Fixings)
+    // 5. All Editable Components (Evo 95, Evo 75 22G/20G, Powder Coating PC704C0-PC707C0, Somfy, Ellard, WSE, Fixings)
     if (typeof Evo.getEditableComponentDescriptors === "function") {
       const seenCompCodes = new Set();
       Evo.getEditableComponentDescriptors().forEach(comp => {
         const code = String(comp.code || "").trim();
-        if (!code || comp.key === "CS000PK_75") return;
-        const keyU = code.toUpperCase();
-        const row = stockMap.get(keyU);
+        if (!code || comp.key === "CS000PK" || comp.key === "CS000PK_75") return;
+        const row = stockMap.get(code.toUpperCase());
         if (seenCompCodes.has(comp.key)) return;
         seenCompCodes.add(comp.key);
         recordCheck(code, comp.desc, "Component", comp.unit, comp.get(), row, newCost => {
@@ -259,7 +258,7 @@
       });
     }
 
-    // 6. Optional Hood Sheet Stock (if hood-engine.js exposes it)
+    // 6. Optional Hood Sheet Stock
     if (typeof Evo.getHoodSheetStock === "function") {
       Evo.getHoodSheetStock().forEach(s => {
         const row = stockMap.get(String(s.code || "").trim().toUpperCase());
