@@ -637,6 +637,7 @@ function resolveSafetyBrake(sbName, axleSize) {
       if (rk === "WI258WS") continue;
       if (rk === "CS100RR" && (isEvo75 || (opts.wirelessSafetyEdge && !isAxleOnly))) continue;
       if (isEvo75 && (isCollar || rk === "CS955B0" || rk === "CS952S1_AXLE" || rk === "CS958E0_SPARE")) continue;
+      if (!isEvo75 && rk === "CS952S1_ATT") continue;
 
       if (isCurtainOnly) {
         const allowedInCurtainOnly =
