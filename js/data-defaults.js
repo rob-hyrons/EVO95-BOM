@@ -77,7 +77,7 @@
       no_sb: "Axle Excl. Safety Brake",
       curtain_only: "Curtain Only"
     },
-    STORAGE_KEY: "evo95_bom_saved_pricing_v1",
+    STORAGE_KEY: "evo95_bom_saved_pricing_v2",
     AUTO_EXCEL_PATHS: [
       "data/Securodoor-Pricing-Lookup.xlsx",
       "Securodoor-Pricing-Lookup.xlsx",
@@ -87,10 +87,10 @@
 
   Evo.defaultPackagingRates = function () {
     return [
-      { id: "evo75",  slatProfile: "75",  label: "Evo 75 (75mm Slat — 22G & 20G)", code: "CS000PK", desc: "Steel Packaging — Evo 75",            pct: 11, enabled: true },
-      { id: "evo95",  slatProfile: "95",  label: "Evo 95 (95mm Slat)",             code: "CS000PK", desc: "Steel Packaging — Evo 95",            pct: 18, enabled: true },
-      { id: "evo77",  slatProfile: "77",  label: "Evo 77 (77mm Slat — Future)",    code: "CS000PK", desc: "Steel Packaging — Evo 77 (Future)",   pct: 20, enabled: true },
-      { id: "evo100", slatProfile: "100", label: "Evo 100 (100mm Slat — Future)",  code: "CS000PK", desc: "Steel Packaging — Evo 100 (Future)",  pct: 18, enabled: true }
+      { id: "evo75",  slatProfile: "75",  label: "Evo 75 (75mm Slat — 22G & 20G)", code: "CS000PK", desc: "Steel Packaging — Evo 75",            pct: 1.1, enabled: true },
+      { id: "evo95",  slatProfile: "95",  label: "Evo 95 (95mm Slat)",             code: "CS000PK", desc: "Steel Packaging — Evo 95",            pct: 1.8, enabled: true },
+      { id: "evo77",  slatProfile: "77",  label: "Evo 77 (77mm Slat — Future)",    code: "CS000PK", desc: "Steel Packaging — Evo 77 (Future)",   pct: 2.0, enabled: true },
+      { id: "evo100", slatProfile: "100", label: "Evo 100 (100mm Slat — Future)",  code: "CS000PK", desc: "Steel Packaging — Evo 100 (Future)",  pct: 1.8, enabled: true }
     ];
   };
 
@@ -102,7 +102,7 @@
     else if (productId === "evo77") targetId = "evo77";
     else if (productId === "evo100") targetId = "evo100";
     return rates.find(r => r.id === targetId) || rates.find(r => r.id === "evo95") || {
-      id: targetId, slatProfile: "95", label: "Evo 95", code: "CS000PK", desc: "Steel Packaging", pct: 18, enabled: true
+      id: targetId, slatProfile: "95", label: "Evo 95", code: "CS000PK", desc: "Steel Packaging", pct: 1.8, enabled: true
     };
   };
 

@@ -636,7 +636,7 @@
       const isSbShaftLookup = rk === "LOOKUP_SB_SHAFT";
       const isMotorLookup = rk === "LOOKUP_MOTOR";
 
-      // CS000PK Steel Packaging is now computed at the end as a % of total material cost
+      // CS000PK Steel Packaging is computed at the end as a % of total material cost
       if (rk === "CS000PK") continue;
       if (rk === "WI258WS") continue;
       if (rk === "CS100RR" && (isEvo75 || (opts.wirelessSafetyEdge && !isAxleOnly))) continue;
@@ -1800,7 +1800,7 @@
     // =========================================================================
     const pkgRate = Evo.getPackagingRateForProduct(product);
     const pkgEnabled = pkgRate && pkgRate.enabled !== false;
-    const pkgPct = pkgRate ? (Number(pkgRate.pct) || 0) : 18;
+    const pkgPct = pkgRate ? (Number(pkgRate.pct) || 0) : 1.8;
     const nonPkgMatTotal = materialTotal;
     const pkgCost = pkgEnabled ? (nonPkgMatTotal * (pkgPct / 100)) : 0;
     materialTotal += pkgCost;

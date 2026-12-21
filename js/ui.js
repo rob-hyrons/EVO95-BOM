@@ -37,22 +37,17 @@
   }
 
   function syncPowderCoatedAvailability() {
-    const isPlastisol = document.getElementById("finishPlastisol").checked;
     const powderEl = document.getElementById("powderCoated");
+    const colourEl = document.getElementById("powderColour");
     if (!powderEl) return;
-    if (isPlastisol) {
-      powderEl.checked = false;
-      powderEl.disabled = true;
-      if (powderEl.parentElement) {
-        powderEl.parentElement.style.opacity = "0.45";
-        powderEl.parentElement.style.cursor = "not-allowed";
-      }
-    } else {
-      powderEl.disabled = false;
-      if (powderEl.parentElement) {
-        powderEl.parentElement.style.opacity = "";
-        powderEl.parentElement.style.cursor = "";
-      }
+    powderEl.disabled = false;
+    if (powderEl.parentElement) {
+      powderEl.parentElement.style.opacity = "";
+      powderEl.parentElement.style.cursor = "";
+    }
+    if (colourEl) {
+      colourEl.disabled = false;
+      colourEl.classList.toggle("pc-active", powderEl.checked);
     }
   }
 
@@ -61,11 +56,13 @@
     const motorEl = document.getElementById("motorType");
     const mfgRateEl = document.getElementById("mfgHourlyRate");
     const powderEl = document.getElementById("powderCoated");
+    const colourEl = document.getElementById("powderColour");
     const isPlastisol = document.getElementById("finishPlastisol").checked;
     return {
       product: normalizeProductId(productEl ? productEl.value : "evo95"),
       finish: isPlastisol ? "plastisol" : "galv",
-      powderCoated: !!(powderEl && powderEl.checked && !isPlastisol),
+      powderCoated: !!(powderEl && powderEl.checked),
+      powderColour: colourEl ? colourEl.value : "base",
       motorType: motorEl ? motorEl.value : "nrg",
       revealLeft: document.getElementById("revealLeft").checked,
       revealRight: document.getElementById("revealRight").checked,
@@ -291,7 +288,7 @@
   }
 
   // =========================================================================
-  // BOM & MANUFACTURING TIME DRAWER
+  // BOM, MANUFACTURING TIME & EXPERIMENTAL POWDER QUANTITY DRAWER
   // =========================================================================
   function computeDrawerTotals() {
     const selectedCell = Evo.state.selectedCell;
@@ -300,34 +297,62 @@
     const opts = getOptions();
     const drawerState = Evo.state.drawerState;
 
-    let matTotal = 0;
+    let otherMatTotal = 0;
     let wasteTotal = 0;
+    let pkgLine = null;
+
     res.lines.forEach(l => {
+      if (l.isPackagingLine) {
+        pkgLine = l;
+        return;
+      }
       if (!l.omitted && !drawerState.deselectedKeys.has(l.lineKey)) {
-        matTotal += l.matCost;
+        otherMatTotal += l.matCost;
         wasteTotal += l.waste;
       }
     });
 
     drawerState.customLines.forEach(cl => {
       if (cl.enabled) {
-        matTotal += (Number(cl.qty) || 0) * (Number(cl.cost) || 0);
+        otherMatTotal += (Number(cl.qty) || 0) * (Number(cl.cost) || 0);
       }
     });
 
+    let pkgCost = 0;
+    const pkgActive = pkgLine && !pkgLine.omitted && !drawerState.deselectedKeys.has(pkgLine.lineKey);
+    if (pkgActive) {
+      pkgCost = otherMatTotal * ((pkgLine.packagingPct || 0) / 100);
+    }
+
+    const matTotal = otherMatTotal + pkgCost;
     const bomCost = matTotal + wasteTotal;
     const mFrac = Math.min(0.95, Math.max(0, (opts.marginPct || 0) / 100));
     const dFrac = Math.min(0.95, Math.max(0, (opts.discountPct || 0) / 100));
     const netCost = bomCost / (1 - mFrac);
     const retailPrice = netCost / (1 - dFrac);
 
-    return { matTotal, wasteTotal, bomCost, netCost, retailPrice, opts };
+    return { otherMatTotal, pkgCost, pkgLine, matTotal, wasteTotal, bomCost, netCost, retailPrice, opts };
   }
 
   function refreshDrawerTotalsUI() {
     const t = computeDrawerTotals();
     if (!t) return;
     const res = Evo.state.selectedCell.result;
+
+    if (t.pkgLine) {
+      const pkgRow = document.querySelector("#bomLinesTbody tr[data-packaging-row='1']");
+      if (pkgRow) {
+        const matCell = pkgRow.querySelector(".pkg-mat-cell");
+        const totCell = pkgRow.querySelector(".pkg-tot-cell");
+        const rulePill = pkgRow.querySelector(".pkg-rule-pill");
+        if (matCell) matCell.textContent = t.pkgCost.toFixed(2);
+        if (totCell) totCell.textContent = t.pkgCost.toFixed(2);
+        if (rulePill && !t.pkgLine.omitted) {
+          rulePill.textContent = `${t.pkgLine.packagingPct}% of £${t.otherMatTotal.toFixed(2)}`;
+        }
+      }
+    }
+
     const bomValEl = document.getElementById("sumBomVal");
     if (bomValEl) {
       bomValEl.textContent = fmtGBP(t.bomCost, false);
@@ -347,6 +372,83 @@
       document.getElementById("drawerFooterNote").textContent =
         `BOM: ${fmtGBP(t.bomCost, false)} | Net: ${fmtGBP(t.netCost, false)} | Mfg: ${res.mfgTimeMin.toFixed(1)}m (${fmtGBP(res.mfgCost, false)})`;
     }
+  }
+
+  function refreshPowderCalcUI() {
+    const selectedCell = Evo.state.selectedCell;
+    if (!selectedCell || !selectedCell.result || !selectedCell.result.valid) return;
+    const calc = selectedCell.result.powderSurfaceCalc;
+    if (!calc) return;
+
+    const cfg = Evo.state.powderCalc || { microns: 100, specificGravity: 1.5, transferEffPct: 85 };
+    const microns = Math.max(1, Number(cfg.microns) || 100);
+    const sg = Math.max(0.1, Number(cfg.specificGravity) || 1.5);
+    const effPct = Math.min(100, Math.max(1, Number(cfg.transferEffPct) || 85));
+
+    // Theoretical kg = Area (m²) * (Microns / 1000) * SG (g/cm³)
+    const kgPerM2Theo = (microns / 1000) * sg;
+    const kgPerM2Applied = kgPerM2Theo / (effPct / 100);
+
+    const totalArea = calc.totalAreaM2 || 0;
+    const totalTheoKg = totalArea * kgPerM2Theo;
+    const totalAppliedKg = totalArea * kgPerM2Applied;
+
+    const areaEl = document.getElementById("pcTotalAreaVal");
+    if (areaEl) areaEl.textContent = `${totalArea.toFixed(2)} m²`;
+
+    const theoEl = document.getElementById("pcTheoKgVal");
+    if (theoEl) theoEl.textContent = `${totalTheoKg.toFixed(2)} kg`;
+    const theoSubEl = document.getElementById("pcTheoKgSub");
+    if (theoSubEl) theoSubEl.textContent = `${(kgPerM2Theo * 1000).toFixed(0)} g/m² @ ${microns} µm (SG ${sg.toFixed(2)})`;
+
+    const appEl = document.getElementById("pcAppliedKgVal");
+    if (appEl) appEl.textContent = `${totalAppliedKg.toFixed(2)} kg`;
+    const appSubEl = document.getElementById("pcAppliedKgSub");
+    if (appSubEl) appSubEl.textContent = `At ${effPct}% transfer efficiency (${(kgPerM2Applied * 1000).toFixed(0)} g/m²)`;
+
+    const tbody = document.getElementById("pcBreakdownTbody");
+    if (tbody) {
+      tbody.innerHTML = calc.items.map(it => {
+        const pctShare = totalArea > 0 ? (it.areaM2 / totalArea) * 100 : 0;
+        const itTheo = it.areaM2 * kgPerM2Theo;
+        const itApp = it.areaM2 * kgPerM2Applied;
+        return `
+          <tr>
+            <td><strong>${escapeHtml(it.part)}</strong></td>
+            <td style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(it.detail)}</td>
+            <td class="num">${it.areaM2.toFixed(3)}</td>
+            <td class="num">${pctShare.toFixed(1)}%</td>
+            <td class="num">${itTheo.toFixed(3)}</td>
+            <td class="num"><strong>${itApp.toFixed(3)}</strong></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    const tfoot = document.getElementById("pcBreakdownTfoot");
+    if (tfoot) {
+      tfoot.innerHTML = `
+        <tr style="background:#f8fafc;font-weight:700;border-top:2px solid #94a3b8;">
+          <td colspan="2">Total Coated Surface Area &amp; Powder Required</td>
+          <td class="num">${totalArea.toFixed(3)} m²</td>
+          <td class="num">100.0%</td>
+          <td class="num">${totalTheoKg.toFixed(3)} kg</td>
+          <td class="num">${totalAppliedKg.toFixed(3)} kg</td>
+        </tr>
+      `;
+    }
+  }
+
+  function switchDrawerPane(paneId) {
+    Evo.state.activeDrawerPane = paneId;
+    const body = document.getElementById("drawerBody");
+    if (!body) return;
+    body.querySelectorAll(".drawer-tab-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.drawerPane === paneId);
+    });
+    body.querySelectorAll(".drawer-pane").forEach(p => {
+      p.classList.toggle("active", p.id === paneId);
+    });
   }
 
   function renderCustomBomRowHtml(cl) {
@@ -397,7 +499,8 @@
 
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
-    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " / Powder Coated" : "");
+    const pcColTxt = res.powderColour === "other" ? "Other Colours" : "9016/9005/7016";
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? ` / PC (${pcColTxt})` : "");
     const guideLenMm = (res.effectiveH || (res.h + hangDownMm)) + guideBellingMm;
 
     document.getElementById("drawerTitle").textContent = `${productLabel} — C/O: ${res.w} × ${res.h} mm (${finishLabel} • ${motorLabel})`;
@@ -434,7 +537,7 @@
         <div class="stat-card">
           <div class="k">Bottom Bar &amp; Packaging</div>
           <div class="v">${bottomRailCode}${bottomSealLabel}</div>
-          <div class="sub">Width: ${res.curtainWidthMm} mm &bull; Incl. Steel Packaging</div>
+          <div class="sub">Width: ${res.curtainWidthMm} mm &bull; Incl. Steel Packaging %</div>
         </div>
       `;
     } else {
@@ -471,7 +574,11 @@
       `;
     }
 
-    const showMfgTab = Evo.state.activePriceView === "mfg";
+    let activePane = Evo.state.activeDrawerPane;
+    if (!activePane) {
+      activePane = Evo.state.activePriceView === "mfg" ? "drawerMfgPane" : "drawerBomPane";
+    }
+
     const mfgRowsHtml = (res.mfgBreakdown || []).map(s => `
       <tr>
         <td><strong>${escapeHtml(s.name)}</strong></td>
@@ -481,15 +588,18 @@
       </tr>
     `).join("");
 
+    const pcCfg = Evo.state.powderCalc || { microns: 100, specificGravity: 1.5, transferEffPct: 85 };
+
     const body = document.getElementById("drawerBody");
     body.innerHTML = `
       ${modeBanner}
       <div class="drawer-tabs">
-        <button type="button" class="drawer-tab-btn ${!showMfgTab ? "active" : ""}" data-drawer-pane="drawerBomPane">Materials BOM</button>
-        <button type="button" class="drawer-tab-btn ${showMfgTab ? "active" : ""}" data-drawer-pane="drawerMfgPane">Mfg Time &amp; Cost</button>
+        <button type="button" class="drawer-tab-btn ${activePane === "drawerBomPane" ? "active" : ""}" data-drawer-pane="drawerBomPane">Materials BOM</button>
+        <button type="button" class="drawer-tab-btn ${activePane === "drawerMfgPane" ? "active" : ""}" data-drawer-pane="drawerMfgPane">Mfg Time &amp; Cost</button>
+        <button type="button" class="drawer-tab-btn exp-tab ${activePane === "drawerPowderPane" ? "active" : ""}" data-drawer-pane="drawerPowderPane">Powder Qty (kg) <span class="exp-badge">Exp</span></button>
       </div>
 
-      <div id="drawerBomPane" class="drawer-pane ${!showMfgTab ? "active" : ""}">
+      <div id="drawerBomPane" class="drawer-pane ${activePane === "drawerBomPane" ? "active" : ""}">
         <div class="summary-grid">
           <div class="stat-card highlight">
             <div class="k">BOM Cost</div>
@@ -540,17 +650,21 @@
               const codeCellHtml = hasCode
                 ? `<button type="button" class="stock-code-btn ${hasImg ? "has-img" : ""}" data-part-code="${escapeHtml(lookupCode)}" title="Click to view part image &amp; stock details">${hasImg ? '<span class="cam-ico">&#128247;</span>' : ""}${escapeHtml(rawCode)}</button>`
                 : `<code>-</code>`;
+              const pkgAttr = l.isPackagingLine ? 'data-packaging-row="1"' : "";
+              const matCls = l.isPackagingLine ? "num pkg-mat-cell" : "num";
+              const totCls = l.isPackagingLine ? "num pkg-tot-cell" : "num";
+              const ruleCls = l.isPackagingLine ? `pill ${l.ruleClass} pkg-rule-pill` : `pill ${l.ruleClass}`;
               return `
-                <tr class="${cls}">
+                <tr class="${cls}" ${pkgAttr}>
                   <td class="cb-cell"><input type="checkbox" class="bom-line-cb" data-line-key="${escapeHtml(l.lineKey)}" ${checkedAttr} ${disabledAttr} /></td>
                   <td>${codeCellHtml}</td>
                   <td>${escapeHtml(l.desc)}</td>
                   <td class="num">${l.qty}</td>
                   <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
-                  <td class="num">${l.matCost.toFixed(2)}</td>
+                  <td class="${matCls}">${l.matCost.toFixed(2)}</td>
                   <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
-                  <td class="num"><strong>${l.lineTotal.toFixed(2)}</strong></td>
-                  <td><span class="pill ${l.ruleClass}">${escapeHtml(l.ruleTag)}</span></td>
+                  <td class="${totCls}"><strong>${l.lineTotal.toFixed(2)}</strong></td>
+                  <td><span class="${ruleCls}">${escapeHtml(l.ruleTag)}</span></td>
                   <td><span class="pill ${wPillClass}">${escapeHtml(l.wasteRule)}</span></td>
                 </tr>
               `;
@@ -567,12 +681,12 @@
         </div>
       </div>
 
-      <div id="drawerMfgPane" class="drawer-pane ${showMfgTab ? "active" : ""}">
+      <div id="drawerMfgPane" class="drawer-pane ${activePane === "drawerMfgPane" ? "active" : ""}">
         <div class="summary-grid">
           <div class="stat-card highlight-purple">
             <div class="k">Total Mfg Time</div>
             <div class="v">${res.mfgTimeMin.toFixed(2)} min</div>
-            <div class="sub">${res.mfgHours.toFixed(2)} hours &bull; ${res.slatQty} slats (${res.powderCoated ? "Powder Coated" : res.finish.toUpperCase()})</div>
+            <div class="sub">${res.mfgHours.toFixed(2)} hours &bull; ${res.slatQty} slats (${res.isPowderCoatedCurtain ? "Powder Coated Curtain" : res.finish.toUpperCase()})</div>
           </div>
           <div class="stat-card highlight-amber">
             <div class="k">Manufacturing Cost</div>
@@ -607,9 +721,65 @@
           </tfoot>
         </table>
       </div>
+
+      <div id="drawerPowderPane" class="drawer-pane ${activePane === "drawerPowderPane" ? "active" : ""}">
+        <div class="powder-calc-controls">
+          <div class="pc-ctrl">
+            <label for="pcMicronsInput">Film Thickness (&mu;m):</label>
+            <input type="number" id="pcMicronsInput" value="${pcCfg.microns}" min="10" max="500" step="5" />
+          </div>
+          <div class="pc-ctrl">
+            <label for="pcSgInput">Specific Gravity (g/cm&sup3;):</label>
+            <input type="number" id="pcSgInput" value="${pcCfg.specificGravity}" min="0.5" max="3.0" step="0.05" />
+          </div>
+          <div class="pc-ctrl">
+            <label for="pcEffInput">Transfer Efficiency (%):</label>
+            <input type="number" id="pcEffInput" value="${pcCfg.transferEffPct}" min="10" max="100" step="1" />
+          </div>
+        </div>
+
+        <div class="powder-calc-note">
+          <strong>Experimental Powder Quantity Calculator:</strong> Sums both-sides surface area of Curtain, Guide Channels, Support Angles, Bottom Rail, End Plates${res.hoodRes ? ", Hood &amp; Fascia" : ""}.
+          <br><code>Theoretical kg = Area (m&sup2;) &times; (&mu;m / 1000) &times; SG</code> &bull; <code>Est. Required kg = Theoretical kg / (Efficiency % / 100)</code>
+        </div>
+
+        <div class="summary-grid">
+          <div class="stat-card highlight-purple">
+            <div class="k">Total Coated Area</div>
+            <div class="v" id="pcTotalAreaVal">0.00 m&sup2;</div>
+            <div class="sub">Both sides / all exposed faces</div>
+          </div>
+          <div class="stat-card highlight">
+            <div class="k">Theoretical Powder (100%)</div>
+            <div class="v" id="pcTheoKgVal">0.00 kg</div>
+            <div class="sub" id="pcTheoKgSub"></div>
+          </div>
+          <div class="stat-card highlight-amber">
+            <div class="k">Est. Powder Required</div>
+            <div class="v" id="pcAppliedKgVal">0.00 kg</div>
+            <div class="sub" id="pcAppliedKgSub"></div>
+          </div>
+        </div>
+
+        <table class="bom-table">
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Surface Geometry (Both Sides)</th>
+              <th class="num">Area (m&sup2;)</th>
+              <th class="num">Share</th>
+              <th class="num">Theo (kg)</th>
+              <th class="num">Est. (kg)</th>
+            </tr>
+          </thead>
+          <tbody id="pcBreakdownTbody"></tbody>
+          <tfoot id="pcBreakdownTfoot"></tfoot>
+        </table>
+      </div>
     `;
 
     refreshDrawerTotalsUI();
+    refreshPowderCalcUI();
   }
 
   const drawerBodyEl = document.getElementById("drawerBody");
@@ -644,6 +814,15 @@
   });
 
   drawerBodyEl.addEventListener("input", e => {
+    if (e.target.id === "pcMicronsInput" || e.target.id === "pcSgInput" || e.target.id === "pcEffInput") {
+      const cfg = Evo.state.powderCalc || (Evo.state.powderCalc = { microns: 100, specificGravity: 1.5, transferEffPct: 85 });
+      if (e.target.id === "pcMicronsInput") cfg.microns = Math.max(1, parseFloat(e.target.value) || 100);
+      if (e.target.id === "pcSgInput") cfg.specificGravity = Math.max(0.1, parseFloat(e.target.value) || 1.5);
+      if (e.target.id === "pcEffInput") cfg.transferEffPct = Math.min(100, Math.max(1, parseFloat(e.target.value) || 85));
+      refreshPowderCalcUI();
+      return;
+    }
+
     const inp = e.target.closest("input.bom-edit-input");
     if (!inp) return;
     const id = parseInt(inp.dataset.customId, 10);
@@ -673,11 +852,7 @@
 
     const dTab = e.target.closest(".drawer-tab-btn");
     if (dTab) {
-      drawerBodyEl.querySelectorAll(".drawer-tab-btn").forEach(b => b.classList.remove("active"));
-      drawerBodyEl.querySelectorAll(".drawer-pane").forEach(p => p.classList.remove("active"));
-      dTab.classList.add("active");
-      const pane = document.getElementById(dTab.dataset.drawerPane);
-      if (pane) pane.classList.add("active");
+      switchDrawerPane(dTab.dataset.drawerPane);
       return;
     }
 
@@ -686,7 +861,12 @@
       Evo.state.drawerState.customLines.push(cl);
       const tbody = document.getElementById("bomLinesTbody");
       if (tbody) {
-        tbody.insertAdjacentHTML("beforeend", renderCustomBomRowHtml(cl));
+        const pkgRow = tbody.querySelector("tr[data-packaging-row='1']");
+        if (pkgRow) {
+          pkgRow.insertAdjacentHTML("beforebegin", renderCustomBomRowHtml(cl));
+        } else {
+          tbody.insertAdjacentHTML("beforeend", renderCustomBomRowHtml(cl));
+        }
         const newRow = tbody.querySelector(`tr[data-custom-id="${cl.id}"]`);
         if (newRow) {
           const firstIn = newRow.querySelector('input[data-field="code"]');
@@ -706,6 +886,18 @@
       refreshDrawerTotalsUI();
     }
   });
+
+  const openPowderQtyBtn = document.getElementById("openPowderQtyBtn");
+  if (openPowderQtyBtn) {
+    openPowderQtyBtn.addEventListener("click", () => {
+      if (!Evo.state.selectedCell || !Evo.state.selectedCell.result || !Evo.state.selectedCell.result.valid) {
+        alert("Select a cell or calculate a custom size BOM first.");
+        return;
+      }
+      switchDrawerPane("drawerPowderPane");
+      if (drawerBodyEl) drawerBodyEl.scrollTop = 0;
+    });
+  }
 
   // =========================================================================
   // EDITABLE LOOKUP TABLES & PRICING INSPECTORS
@@ -843,14 +1035,11 @@
     addExtraLinear("CS6-0S0", "evo75WindGuide", "£ / m");
     addExtraLinear("CS402S4", "evo75Angle", "£ / m");
 
-    [
-      { key: "PC-CURTAIN", unit: "£ / m²", p: "pcCurtain", isPerM2: true },
-      { key: "PC-BOTTOM",  unit: "£ / m",  p: "pcBottomLath" },
-      { key: "PC-GUIDES",  unit: "£ / m",  p: "pcGuides" }
-    ].forEach(pc => {
-      const priceProp = pc.isPerM2 ? `${pc.p}PricePerM2` : `${pc.p}PricePerM`;
-      addExtraLinear(pc.key, pc.p, pc.unit, priceProp);
-    });
+    // Powder Coating Rates (9016/9005/7016 Satin vs All Other Colours)
+    addExtraFixed("PC704C0", "pcBaseM2", "£ / m²");
+    addExtraFixed("PC705C0", "pcBaseLinear", "£ / m");
+    addExtraFixed("PC706C0", "pcOtherM2", "£ / m²");
+    addExtraFixed("PC707C0", "pcOtherLinear", "£ / m");
 
     addLinearByLen("CS953S0", 2103, "£ / m");
     addDirectPerM("CS100RR");
@@ -914,7 +1103,6 @@
     addExtraFixed("WI148WS", "evo75EndlockRivet", "£ each");
     addExtraFixed("CS600A0", "evo75AxleStrip", "£ each");
     addExtraFixed("WI171WS", "evo75AxleBolt", "£ each");
-    addExtraFixed("CS000PK_75", "evo75Packaging", "£ fixed");
     addExtraFixed("WI092WS", "evo75ChannelNut", "£ each");
     addExtraFixed("WI263WS", "evo75FlangeNut", "£ each");
     addExtraFixed("MK250F0", "evo75FitFlyer", "£ each");
@@ -941,23 +1129,6 @@
       const priceProp = w.isPerM ? `${w.p}PricePerM` : `${w.p}Price`;
       addExtraLinear(w.key, w.p, w.unit, priceProp);
     });
-
-    const pkgRows = findRowsByKey("CS000PK");
-    if (pkgRows.length) {
-      const pkg = pkgRows[0];
-      items.push({
-        key: "CS000PK",
-        get code() { return pkg.code; },
-        get desc() { return pkg.desc; },
-        unit: "£ fixed",
-        isEnabled: () => pkg.enabled !== false,
-        setEnabled: (b) => { pkg.enabled = b; },
-        setCode: (v) => { pkg.code = v; },
-        setDesc: (v) => { pkg.desc = v; },
-        get: () => pkg.totalCost || pkg.cost,
-        set: (val) => { pkg.cost = val; pkg.totalCost = val; }
-      });
-    }
 
     addPerEach("WI094WS", ["WI094WS"], true);
     addPerEach("WI108WS", ["WI108WS"], true);
@@ -1034,7 +1205,7 @@
 
     renderStockSyncTable();
 
-    // 0. Endplate Height Lookup (Loaded from Excel Col A, Col B = Evo 95, Col C = Evo 75)
+    // 0. Endplate Height Lookup
     const rangeTable = document.getElementById("endplateRangeInspectTable");
     const ranges95 = (appData.endplateRangesByProduct && appData.endplateRangesByProduct.evo95) || appData.endplateRanges || [];
     const ranges75 = (appData.endplateRangesByProduct && appData.endplateRangesByProduct.evo75) || [];
@@ -1070,6 +1241,34 @@
     } else {
       rangeTable.innerHTML = `
         <tbody><tr><td style="color:#991b1b;font-weight:600;">Not loaded yet &mdash; import your Excel workbook containing the <code>End Plate Lookup</code> tab.</td></tr></tbody>
+      `;
+    }
+
+    // 0b. Steel Packaging Percentage Lookup (CS000PK)
+    const pkgTable = document.getElementById("packagingInspectTable");
+    if (pkgTable) {
+      const pkgRates = appData.packagingRates || [];
+      pkgTable.innerHTML = `
+        <thead>
+          <tr>
+            <th class="cb-col">Avail</th>
+            <th>Product / Slat</th>
+            <th>Stock Code</th>
+            <th>Description</th>
+            <th class="num">% of Material Cost</th>
+          </tr>
+        </thead>
+        <tbody>${pkgRates.map((p, idx) => {
+          const en = p.enabled !== false;
+          return `
+          <tr class="${en ? "" : "disabled-row"}">
+            <td class="cb-col"><input type="checkbox" class="enable-cb" data-edit-group="pkg" data-idx="${idx}" ${en ? "checked" : ""} /></td>
+            <td><strong>${escapeHtml(p.label)}</strong></td>
+            <td><input type="text" class="text-input code-in" data-edit-group="pkg" data-field="code" data-idx="${idx}" value="${escapeHtml(p.code)}" /></td>
+            <td><input type="text" class="text-input desc-in" data-edit-group="pkg" data-field="desc" data-idx="${idx}" value="${escapeHtml(p.desc)}" /></td>
+            <td class="num"><input type="number" class="price-input" step="0.1" min="0" max="100" data-edit-group="pkg" data-field="pct" data-idx="${idx}" value="${Number(p.pct || 0).toFixed(1)}" /> %</td>
+          </tr>`;
+        }).join("")}</tbody>
       `;
     }
 
@@ -1128,7 +1327,7 @@
             <td class="num"><input type="number" class="price-input" step="0.01" min="0" data-edit-group="sb" data-field="price" data-idx="${idx}" value="${s.price.toFixed(2)}" /></td>
           </tr>`;
         }).join("")}
-${appData.sbShafts.map((sh, idx) => {
+        ${appData.sbShafts.map((sh, idx) => {
           const en = sh.enabled !== false;
           const is30c = norm(sh.driveshaft) === "30c";
           const displayCode = String(sh.code || sh.shaftToSuit || "").split("+")[0].trim();
@@ -1216,7 +1415,7 @@ ${appData.sbShafts.map((sh, idx) => {
       <tbody>${epRowsHtml.join("")}</tbody>
     `;
 
-    // 5. Component, Curtain, Guide & Fixing Prices
+    // 5. Component, Curtain, Guide, Powder Coating & Fixing Prices
     editableComponents = Evo.getEditableComponentDescriptors();
     document.getElementById("componentInspectTable").innerHTML = `
       <thead><tr><th class="cb-col">Avail</th><th>Stock Code</th><th>Description</th><th>Unit</th><th class="num">Unit Price (&pound;)</th></tr></thead>
@@ -1245,7 +1444,10 @@ ${appData.sbShafts.map((sh, idx) => {
     const idx = cb.dataset.idx;
     const en = cb.checked;
 
-    if (grp === "axle") {
+    if (grp === "pkg") {
+      const p = appData.packagingRates && appData.packagingRates[parseInt(idx, 10)];
+      if (p) p.enabled = en;
+    } else if (grp === "axle") {
       const a = appData.axles[parseInt(idx, 10)];
       if (a) a.enabled = en;
     } else if (grp === "motor") {
@@ -1289,7 +1491,14 @@ ${appData.sbShafts.map((sh, idx) => {
     const strVal = inp.value;
     const numVal = Math.max(0, parseFloat(strVal) || 0);
 
-    if (grp === "axle") {
+    if (grp === "pkg") {
+      const p = appData.packagingRates && appData.packagingRates[parseInt(idx, 10)];
+      if (p) {
+        if (field === "code") p.code = strVal;
+        else if (field === "desc") p.desc = strVal;
+        else if (field === "pct") p.pct = Math.min(100, numVal);
+      }
+    } else if (grp === "axle") {
       const a = appData.axles[parseInt(idx, 10)];
       if (a) {
         if (field === "code") a.code = strVal;
@@ -1359,6 +1568,7 @@ ${appData.sbShafts.map((sh, idx) => {
       const appData = Evo.state.appData;
       const payload = {
         extraPrices: appData.extraPrices,
+        packagingRates: appData.packagingRates,
         axles: appData.axles,
         motors: appData.motors,
         safetyBrakes: appData.safetyBrakes,
@@ -1383,6 +1593,7 @@ ${appData.sbShafts.map((sh, idx) => {
       if (!saved || typeof saved !== "object") return false;
       const appData = Evo.state.appData;
       if (saved.extraPrices) appData.extraPrices = Object.assign(Evo.defaultExtraPrices(), saved.extraPrices);
+      if (Array.isArray(saved.packagingRates)) appData.packagingRates = saved.packagingRates;
       if (Array.isArray(saved.axles)) appData.axles = saved.axles;
       if (Array.isArray(saved.motors)) appData.motors = saved.motors;
       if (Array.isArray(saved.safetyBrakes)) appData.safetyBrakes = saved.safetyBrakes;
@@ -1477,11 +1688,17 @@ ${appData.sbShafts.map((sh, idx) => {
     const isEvo75 = isEvo75Product(prodId);
     const productLabel = res.productLabel || getProductLabel(prodId);
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
-    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " (Powder Coated)" : "");
+    const pcColTxt = res.powderColour === "other" ? "Other Colours" : "9016/9005/7016 Satin";
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? ` (Powder Coated - ${pcColTxt})` : "");
 
     const activeStdRows = res.lines
       .filter(l => !l.omitted && !drawerState.deselectedKeys.has(l.lineKey))
-      .map(l => [l.code, l.desc, l.qty, l.lenMm || "", l.matCost.toFixed(2), l.waste.toFixed(2), l.lineTotal.toFixed(2), l.ruleTag, l.wasteRule]);
+      .map(l => {
+        const mc = l.isPackagingLine ? t.pkgCost : l.matCost;
+        const lt = l.isPackagingLine ? t.pkgCost : l.lineTotal;
+        const rt = l.isPackagingLine ? `${l.packagingPct}% of £${t.otherMatTotal.toFixed(2)}` : l.ruleTag;
+        return [l.code, l.desc, l.qty, l.lenMm || "", mc.toFixed(2), l.waste.toFixed(2), lt.toFixed(2), rt, l.wasteRule];
+      });
 
     const activeCustomRows = drawerState.customLines
       .filter(cl => cl.enabled)
@@ -1683,25 +1900,31 @@ ${appData.sbShafts.map((sh, idx) => {
     const slatPitchMm = res.slatPitchMm || (isEvo75 ? 75 : 95);
 
     const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
-    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " (Powder Coated)" : "");
+    const pcColTxt = res.powderColour === "other" ? "Other Colours" : "9016/9005/7016";
+    const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? ` (Powder Coated — ${pcColTxt})` : "");
     const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
     const guideCutMm = (res.effectiveH || (res.h + hangDownMm)) + guideBellingMm;
     const todayStr = new Date().toLocaleDateString("en-GB");
 
     const activeStdRows = res.lines
       .filter(l => !l.omitted && !drawerState.deselectedKeys.has(l.lineKey))
-      .map(l => `
+      .map(l => {
+        const mc = l.isPackagingLine ? t.pkgCost : l.matCost;
+        const lt = l.isPackagingLine ? t.pkgCost : l.lineTotal;
+        const rt = l.isPackagingLine ? `${l.packagingPct}% of £${t.otherMatTotal.toFixed(2)}` : l.ruleTag;
+        return `
         <tr>
           <td><code>${escapeHtml(l.code || "-")}</code></td>
           <td>${escapeHtml(l.desc)}</td>
           <td class="num">${l.qty}</td>
           <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
-          <td class="num">${l.matCost.toFixed(2)}</td>
+          <td class="num">${mc.toFixed(2)}</td>
           <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
-          <td class="num"><strong>${l.lineTotal.toFixed(2)}</strong></td>
-          <td>${escapeHtml(l.ruleTag)}</td>
+          <td class="num"><strong>${lt.toFixed(2)}</strong></td>
+          <td>${escapeHtml(rt)}</td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
 
     const activeCustomRows = drawerState.customLines
       .filter(cl => cl.enabled)
@@ -1958,11 +2181,12 @@ ${appData.sbShafts.map((sh, idx) => {
       document.querySelectorAll("#priceViewToggle .seg-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       Evo.state.activePriceView = btn.dataset.view;
+      Evo.state.activeDrawerPane = btn.dataset.view === "mfg" ? "drawerMfgPane" : "drawerBomPane";
       renderMatrix();
     });
   });
 
-  // Mutually exclusive GALV / PLASTISOL tick boxes (Powder Coated only valid for GALV)
+  // Mutually exclusive GALV / PLASTISOL tick boxes (Powder Coating allowed on both)
   const finishGalvEl = document.getElementById("finishGalv");
   const finishPlastisolEl = document.getElementById("finishPlastisol");
   finishGalvEl.addEventListener("change", () => {
@@ -1984,7 +2208,15 @@ ${appData.sbShafts.map((sh, idx) => {
     renderMatrix();
   });
 
-  ["productType", "motorType", "powderCoated", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "hoodOption", "hoodOnlyFilter", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
+  const powderCoatedEl = document.getElementById("powderCoated");
+  if (powderCoatedEl) {
+    powderCoatedEl.addEventListener("change", () => {
+      syncPowderCoatedAvailability();
+      renderMatrix();
+    });
+  }
+
+  ["productType", "motorType", "powderColour", "revealLeft", "revealRight", "wirelessSafetyEdge", "axleOnlyMode", "hoodOption", "hoodOnlyFilter", "marginPct", "discountPct", "mfgHourlyRate"].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("change", renderMatrix);
@@ -2043,7 +2275,8 @@ ${appData.sbShafts.map((sh, idx) => {
       const isEvo75 = isEvo75Product(prodId);
       const productLabel = res.productLabel || getProductLabel(prodId);
       const motorLabel = res.motorType === "somfy" ? "Somfy" : "NRG";
-      const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? " / PC" : "");
+      const pcColTxt = res.powderColour === "other" ? "Other" : "9016/9005/7016";
+      const finishLabel = res.finish.toUpperCase() + (res.powderCoated ? ` / PC (${pcColTxt})` : "");
       const modeLine = res.isPartialBuild ? `<div>Mode: <strong>${C.AXLE_MODE_LABELS[res.axleMode]}</strong></div>` : "";
       const axleLenLabel = Number.isInteger(res.axleLenMm) ? res.axleLenMm : res.axleLenMm.toFixed(1);
       const endlockTip = isEvo75
@@ -2051,7 +2284,7 @@ ${appData.sbShafts.map((sh, idx) => {
         : `${res.endlockQty}+${res.spareEndlockQty}`;
       const detailLines = res.isCurtainOnly
         ? `<div>Lath: <strong>${res.slatQty} slats</strong> @ ${res.curtainWidthMm} mm &bull; Endlocks: <strong>${endlockTip}</strong></div>
-           <div>Incl. Bottom Rail, ${opts.wirelessSafetyEdge ? "Wireless Safety Edge" : (isEvo75 ? "No Rubber" : "Weather Seal")}, Rivets, Rocker Switch &amp; Steel Packaging</div>`
+           <div>Incl. Bottom Rail, ${opts.wirelessSafetyEdge ? "Wireless Safety Edge" : (isEvo75 ? "No Rubber" : "Weather Seal")}, Rivets, Rocker Switch &amp; Steel Packaging %</div>`
         : `<div>Motor (${motorLabel}): <strong>${escapeHtml(res.motorName)}</strong> &bull; SB: <strong>${escapeHtml(res.includeSafetyBrake ? res.sbName : "Excluded")}</strong></div>
            <div>Axle: <strong>${escapeHtml(res.axleSize)}</strong> @ ${axleLenLabel} mm ${!isEvo75 && res.has4InchBarrel ? "(4\" collars)" : "(no collars)"}</div>
            <div>${res.includeEndplates ? `EP: <strong>${ep.size}mm</strong> (L:${ep.left.offsetMm}/${ep.left.style}, R:${ep.right.offsetMm}/${ep.right.style})` : "Endplates: <strong>Excluded</strong>"}${!res.isAxleOnly ? ` &bull; Lath: <strong>${res.slatQty} slats</strong> @ ${res.curtainWidthMm} mm` : ""}</div>`;
