@@ -193,9 +193,14 @@
         const cfName = String(row[colCfName] ?? "").trim();
         const cfDesc = String(row[colCfDesc] ?? "").trim();
         const rawCost = num(row[colCost]);
-        const costEach = rawCost / 1000; // Pence/milli-pounds ÷ 1000 -> £
-        const unitWeight = Math.max(0, num(row[colUnitW]));
-        const weightPerMetre = isPerMetreText(cfDesc);
+        const costEach = rawCost / 100; // Pence/-pounds ÷ 100 -> £
+const rawUnitW = Math.max(0, num(row[colUnitW]));
+        const isPerMetre = isPerMetreText(cfDesc);
+        const isLengthType = /\blength\b/i.test(cfDesc);
+        const weightPerMetre = isPerMetre || (isLengthType && lengthM >= 1) || lengthM > 1;
+        const unitWeight = (weightPerMetre && !isPerMetre && lengthM > 0)
+          ? (rawUnitW / lengthM)
+          : rawUnitW;
         const allowPo = parseAllowSales(row[colAllowPo]);
 
         const entry = {
