@@ -23,8 +23,8 @@
       </div>
       <input type="file" id="excelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
       <button class="btn btn-primary" id="importBtn">&#128194; Import Excel (.xlsx)</button>
-      <input type="file" id="stockExcelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
-      <button type="button" class="btn btn-teal" id="importStockBtn" title="Upload an updated Warehouse_Stock Excel workbook (.xlsx) to sync part prices">&#128194; Import Stock (.xlsx)</button>
+      <button type="button" class="btn btn-teal" id="refreshStockBtn" title="Re-fetch latest stock prices, weights &amp; part images from the SWS Stock Hub">&#8635; Refresh Stock</button>
+      <button type="button" class="btn btn-dark" id="openStockHubBtn" title="Open the SWS Stock &amp; Image Hub in a new tab">Stock Hub &#8599;</button>
       <div class="zoom-controls" title="Scale the matrix table in/out or fit to window">
         <button type="button" class="btn btn-dark btn-zoom" id="zoomOutBtn" title="Zoom Out (-10%)">&minus;</button>
         <button type="button" class="btn btn-dark btn-zoom-pct" id="zoomResetBtn" title="Reset Zoom to 100%">100%</button>
@@ -172,7 +172,6 @@
       <button class="tab-btn active" data-tab="matrixPanel">Matrix</button>
       <button class="tab-btn" data-tab="lookupPanel">Lookup Tables &amp; Pricing</button>
       <button class="tab-btn" data-tab="formulasPanel">Mfg Formulas</button>
-      <button class="tab-btn" data-tab="imagesPanel">Part Images</button>
     </div>
   </div>
 
@@ -187,8 +186,8 @@
       <div class="inspector">
         <div class="lookup-topbar">
           <div class="info">
-            <strong>Editable Pricing, Lookup Tables &amp; Warehouse Stock Sync</strong>
-            Untick any part to disable it, edit Stock Codes, Descriptions, or Prices directly, or import your <code>Warehouse_Stock.xlsx</code> (or place it at <code>data/Warehouse_Stock.xlsx</code>) to auto-update matching stock code prices.
+            <strong>Editable Pricing, Lookup Tables &amp; Live SWS Stock Sync</strong>
+            Stock prices, weights &amp; part images sync automatically from the SWS Stock Hub (or drag &amp; drop a local stock <code>.xlsx</code> file onto the window as an emergency override).
           </div>
           <div class="actions">
             <span class="unsaved-pill" id="unsavedPill">Unsaved price changes</span>
@@ -200,7 +199,7 @@
           </div>
         </div>
 
-        <div class="card"><h3>BOM Stock Code Cost Check <span class="sub">Comparison between current BOM unit prices and loaded <code>Warehouse_Stock</code> costs</span></h3><table class="data-table" id="stockSyncTable"></table></div>
+        <div class="card"><h3>BOM Stock Code Cost Check <span class="sub">Comparison between current BOM unit prices and live SWS Stock Hub costs</span></h3><table class="data-table" id="stockSyncTable"></table></div>
         <div class="card"><h3>Endplate Height Lookup (<code>End Plate Lookup</code>) <span class="sub">Loaded dynamically from Excel (Col A = Size, Col B = Evo 95 Clear Opening, Col C = Evo 75 Clear Opening)</span></h3><table class="data-table" id="endplateRangeInspectTable"></table></div>
         <div class="card"><h3>Steel Packaging Percentage Lookup (<code>CS000PK</code>) <span class="sub">Added as a % of total material cost across Full Shutter &amp; Part Builds (incl. future Evo 77 &amp; Evo 100)</span></h3><table class="data-table" id="packagingInspectTable"></table></div>
         <div class="card"><h3>Axle Lookup Table (<code>Axle</code>) <span class="sub">Untick to disable &bull; Edit Code, Description &amp; Bar Price (&pound;)</span></h3><table class="data-table" id="axleInspectTable"></table></div>
@@ -252,10 +251,6 @@
           </table>
         </div>
       </div>
-    </div>
-
-    <div class="view-panel" id="imagesPanel">
-      <div class="inspector" id="imagesInspector"></div>
     </div>
 
     <aside class="drawer hidden" id="bomDrawer">
@@ -329,7 +324,7 @@
     <div class="modal-body" id="partImageModalBody"></div>
     <div class="modal-footer">
       <span id="partImageModalFooterNote" style="font-size:11.5px;color:var(--text-muted)"></span>
-      <button type="button" class="btn btn-teal" id="assignPartImageFromModalBtn">&#128247; Link / Change Image in Part Images</button>
+      <button type="button" class="btn btn-teal" id="assignPartImageFromModalBtn">&#128247; Edit Image in Stock Hub &#8599;</button>
     </div>
   </div>
 </div>
@@ -344,13 +339,13 @@
 <script src="js/bom-engine.js?v=13"></script>
 <script src="js/hood-engine.js?v=13"></script>
 <script src="js/excel-io.js?v=13"></script>
-<script src="js/stock-sync.js?v=14"></script>
+<script src="js/stock-sync.js?v=15"></script>
 <script src="js/plan-view.js?v=13"></script>
-<script src="js/part-images.js?v=13"></script>
+<script src="js/part-images.js?v=14"></script>
 <script src="js/bom-image-layout.js?v=13"></script>
-<script src="js/ui-pricing.js?v=14"></script>
+<script src="js/ui-pricing.js?v=15"></script>
 <script src="js/ui-drawer.js?v=14"></script>
-<script src="js/ui-core.js?v=14"></script>
+<script src="js/ui-core.js?v=15"></script>
 <script src="js/price-compare.js?v=13"></script>
 </body>
 </html>
