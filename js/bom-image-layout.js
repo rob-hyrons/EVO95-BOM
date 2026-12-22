@@ -134,17 +134,20 @@
       // Split WI263WS (M8 Serrated Flange Nut): 4 per endplate -> guide zone; remainder -> axle zone
       if (codeU === "WI263WS") {
         const totalQty = Number(l.qty) || 0;
+        const totalWt = Number(l.weightKg) || 0;
         const epNutQty = Math.min(totalQty, epCount * 4);
         const axleNutQty = Math.max(0, totalQty - epNutQty);
         if (epNutQty > 0) {
           zones.guide.push(Object.assign({}, l, {
             qty: epNutQty,
+            weightKg: totalQty > 0 ? totalWt * (epNutQty / totalQty) : 0,
             desc: `${l.desc} (End Plate Fixings)`
           }));
         }
         if (axleNutQty > 0) {
           zones.axle.push(Object.assign({}, l, {
             qty: axleNutQty,
+            weightKg: totalQty > 0 ? totalWt * (axleNutQty / totalQty) : 0,
             desc: `${l.desc} (Mounting Plate Fixings)`
           }));
         }
@@ -215,7 +218,8 @@
         code: cl.code || "CUSTOM",
         desc: cl.desc || "Custom Item",
         qty: cl.qty,
-        lenMm: 0
+        lenMm: 0,
+        weightKg: 0
       });
     });
 
@@ -230,12 +234,17 @@
         })
       : items;
 
+    const zoneWeightKg = filtered.reduce((sum, it) => sum + (Number(it.weightKg) || 0), 0);
+    const weightBadge = zoneWeightKg > 0 ? `${zoneWeightKg.toFixed(2)} kg &bull; ` : "";
+
     const tilesHtml = filtered.length
       ? filtered.map(it => {
           const rawCode = String(it.code || "").trim();
           const lookupCode = rawCode.includes("+") ? rawCode.split("+")[0].trim() : rawCode;
           const imgSrc = Evo.getPartImageSrc ? Evo.getPartImageSrc(lookupCode) : "";
           const lenText = it.lenMm ? ` • ${Math.round(it.lenMm)}mm` : "";
+          const wtVal = Number(it.weightKg) || 0;
+          const wtText = wtVal > 0 ? ` • ${wtVal.toFixed(2)}kg` : "";
           const mediaHtml = imgSrc
             ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(lookupCode)}" />`
             : `<span class="zone-part-noimg">No Image</span>`;
@@ -244,7 +253,7 @@
             <button type="button" class="zone-part-tile" data-part-code="${escapeHtml(lookupCode)}" title="${escapeHtml(rawCode)} — ${escapeHtml(it.desc)}">
               <div class="zone-part-img-box">${mediaHtml}</div>
               <div class="zone-part-code">${escapeHtml(rawCode || "-")}</div>
-              <div class="zone-part-meta">Qty ${it.qty}${lenText}<br>${escapeHtml(it.desc)}</div>
+              <div class="zone-part-meta">Qty ${it.qty}${lenText}${wtText}<br>${escapeHtml(it.desc)}</div>
             </button>
           `;
         }).join("")
@@ -254,7 +263,7 @@
       <div class="zone-card ${cssClass}">
         <div class="zone-card-head">
           <span>${escapeHtml(title)}</span>
-          <span style="font-size:11px;font-family:var(--mono);">${filtered.length} item${filtered.length === 1 ? "" : "s"}</span>
+          <span style="font-size:11px;font-family:var(--mono);">${weightBadge}${filtered.length} item${filtered.length === 1 ? "" : "s"}</span>
         </div>
         <div class="zone-items-grid">
           ${tilesHtml}
@@ -289,9 +298,11 @@
     const imagesOnlyEl = document.getElementById("bomLayoutImagesOnlyToggle");
     const imagesOnly = !!(imagesOnlyEl && imagesOnlyEl.checked);
     const productLabel = res.productLabel || "Evo 95";
+    const totalWt = Number(res.totalWeightKg) || 0;
+    const wtTxt = totalWt > 0 ? ` • Total Weight: ${totalWt.toFixed(2)} kg` : "";
 
     document.getElementById("bomLayoutModalTitle").textContent =
-      `${productLabel} — BOM Image Layout (C/O: ${res.w} × ${res.h} mm • O/All EP: ${res.overallEndplatesMm} × ${res.overallHeightMm} mm)`;
+      `${productLabel} — BOM Image Layout (C/O: ${res.w} × ${res.h} mm • O/All EP: ${res.overallEndplatesMm} × ${res.overallHeightMm} mm${wtTxt})`;
     document.getElementById("bomLayoutModalBody").innerHTML = buildBomLayoutContentHtml(res, imagesOnly);
   }
 
@@ -343,6 +354,8 @@
       const printSheet = document.getElementById("printSheet");
       if (!printSheet) return;
       const productLabel = res.productLabel || "Evo 95";
+      const totalWt = Number(res.totalWeightKg) || 0;
+      const wtSub = totalWt > 0 ? ` &bull; Total Weight: <strong>${totalWt.toFixed(2)} kg</strong>` : "";
 
       closeLayoutModal();
 
@@ -354,7 +367,7 @@
               Clear Opening: <strong>${res.w} &times; ${res.h} mm</strong> &bull;
               Overall EP: <strong>${res.overallEndplatesMm} &times; ${res.overallHeightMm} mm</strong> &bull;
               Finish: <strong>${escapeHtml(res.finish.toUpperCase())}</strong> &bull;
-              Motor: <strong>${escapeHtml(res.motorName)}</strong>
+              Motor: <strong>${escapeHtml(res.motorName)}</strong>${wtSub}
             </div>
           </div>
           <div class="print-meta-right">

@@ -74,7 +74,7 @@
 
   function isValidChartCell(val) {
     const s = norm(val);
-    if (!s || s === "-" || s === "--" || s === "---" || s === "n/a" || s === "na" || s === "none" || s === "x") {
+    if (!s || s === "-" || "--" === s || s === "---" || s === "n/a" || s === "na" || s === "none" || s === "x") {
       return false;
     }
     if (/too heavy|exceed|unavailable|not available|over\s*weight|out of range|consult/i.test(s)) {
@@ -1665,8 +1665,6 @@
 
     // =========================================================================
     // POWDER COATING PRICING (Base Satin PC704C0/PC705C0 vs Other PC706C0/PC707C0)
-    // Curtain (m², excl. Plastisol), Bottom Rail (m²), Endplates (m²),
-    // Guides (linear m), Angles (linear m). (Hood & Fascia m² added in hood-engine.js)
     // =========================================================================
     const curtainAreaM2 = (slatQty * spec.slatPitchMm * curtainWidthMm) / 1e6;
     const bottomRailGirthM = spec.bottomRailGirthM || (isEvo75 ? 0.20 : 0.25);
@@ -1893,7 +1891,7 @@
           ? retailPrice
           : (Evo.state.activePriceView === "mfg" ? mfg.totalTimeMin : bomCost));
 
-    return {
+    const res = {
       valid: true,
       product,
       productLabel: spec.label,
@@ -1962,7 +1960,14 @@
         items: powderSurfaceItems,
         totalAreaM2: powderTotalAreaM2
       },
+      totalWeightKg: 0,
       lines
     };
+
+    if (typeof Evo.applyBomWeights === "function") {
+      Evo.applyBomWeights(res);
+    }
+
+    return res;
   };
 })(window);

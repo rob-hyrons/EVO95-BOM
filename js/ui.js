@@ -299,6 +299,7 @@
 
     let otherMatTotal = 0;
     let wasteTotal = 0;
+    let totalWeightKg = 0;
     let pkgLine = null;
 
     res.lines.forEach(l => {
@@ -309,12 +310,14 @@
       if (!l.omitted && !drawerState.deselectedKeys.has(l.lineKey)) {
         otherMatTotal += l.matCost;
         wasteTotal += l.waste;
+        totalWeightKg += (Number(l.weightKg) || 0);
       }
     });
 
     drawerState.customLines.forEach(cl => {
       if (cl.enabled) {
         otherMatTotal += (Number(cl.qty) || 0) * (Number(cl.cost) || 0);
+        totalWeightKg += (Number(cl.weightKg) || 0);
       }
     });
 
@@ -322,6 +325,7 @@
     const pkgActive = pkgLine && !pkgLine.omitted && !drawerState.deselectedKeys.has(pkgLine.lineKey);
     if (pkgActive) {
       pkgCost = otherMatTotal * ((pkgLine.packagingPct || 0) / 100);
+      totalWeightKg += (Number(pkgLine.weightKg) || 0);
     }
 
     const matTotal = otherMatTotal + pkgCost;
@@ -331,7 +335,7 @@
     const netCost = bomCost / (1 - mFrac);
     const retailPrice = netCost / (1 - dFrac);
 
-    return { otherMatTotal, pkgCost, pkgLine, matTotal, wasteTotal, bomCost, netCost, retailPrice, opts };
+    return { otherMatTotal, pkgCost, pkgLine, matTotal, wasteTotal, totalWeightKg, bomCost, netCost, retailPrice, opts };
   }
 
   function refreshDrawerTotalsUI() {
@@ -353,10 +357,19 @@
       }
     }
 
+    const bomWtEl = document.getElementById("bomTotalWtCell");
+    if (bomWtEl) bomWtEl.textContent = `${t.totalWeightKg.toFixed(2)} kg`;
+    const bomMatEl = document.getElementById("bomTotalMatCell");
+    if (bomMatEl) bomMatEl.textContent = t.matTotal.toFixed(2);
+    const bomWstEl = document.getElementById("bomTotalWasteCell");
+    if (bomWstEl) bomWstEl.textContent = t.wasteTotal.toFixed(2);
+    const bomTotEl = document.getElementById("bomTotalCostCell");
+    if (bomTotEl) bomTotEl.textContent = t.bomCost.toFixed(2);
+
     const bomValEl = document.getElementById("sumBomVal");
     if (bomValEl) {
       bomValEl.textContent = fmtGBP(t.bomCost, false);
-      document.getElementById("sumBomSub").textContent = `Mat: ${fmtGBP(t.matTotal, false)} • Waste: ${fmtGBP(t.wasteTotal, false)}`;
+      document.getElementById("sumBomSub").textContent = `Mat: ${fmtGBP(t.matTotal, false)} • Waste: ${fmtGBP(t.wasteTotal, false)} • Wt: ${t.totalWeightKg.toFixed(2)} kg`;
       document.getElementById("sumNetVal").textContent = fmtGBP(t.netCost, false);
       document.getElementById("sumNetSub").textContent = `Profit: ${fmtGBP(t.netCost - t.bomCost, false)}`;
       document.getElementById("sumRetVal").textContent = fmtGBP(t.retailPrice, false);
@@ -370,7 +383,7 @@
       }
 
       document.getElementById("drawerFooterNote").textContent =
-        `BOM: ${fmtGBP(t.bomCost, false)} | Net: ${fmtGBP(t.netCost, false)} | Mfg: ${res.mfgTimeMin.toFixed(1)}m (${fmtGBP(res.mfgCost, false)})`;
+        `BOM: ${fmtGBP(t.bomCost, false)} | Net: ${fmtGBP(t.netCost, false)} | Wt: ${t.totalWeightKg.toFixed(2)} kg | Mfg: ${res.mfgTimeMin.toFixed(1)}m (${fmtGBP(res.mfgCost, false)})`;
     }
   }
 
@@ -459,6 +472,7 @@
         <td><input type="text" class="bom-edit-input bom-code-in" data-custom-id="${cl.id}" data-field="code" placeholder="Code" value="${escapeHtml(cl.code)}" /></td>
         <td><input type="text" class="bom-edit-input bom-desc-in" data-custom-id="${cl.id}" data-field="desc" placeholder="Description" value="${escapeHtml(cl.desc)}" /></td>
         <td class="num"><input type="number" class="bom-edit-input bom-num-in" data-custom-id="${cl.id}" data-field="qty" min="0" step="1" value="${cl.qty}" /></td>
+        <td class="num">-</td>
         <td class="num">-</td>
         <td class="num"><input type="number" class="bom-edit-input bom-num-in" data-custom-id="${cl.id}" data-field="cost" min="0" step="0.01" title="Unit Cost (£)" value="${cl.cost}" /></td>
         <td class="num">-</td>
@@ -604,7 +618,7 @@
           <div class="stat-card highlight">
             <div class="k">BOM Cost</div>
             <div class="v" id="sumBomVal">${fmtGBP(res.bomCost, false)}</div>
-            <div class="sub" id="sumBomSub">Mat: ${fmtGBP(res.materialTotal, false)} &bull; Waste: ${fmtGBP(res.wasteTotal, false)}</div>
+            <div class="sub" id="sumBomSub">Mat: ${fmtGBP(res.materialTotal, false)} &bull; Waste: ${fmtGBP(res.wasteTotal, false)} &bull; Wt: ${(res.totalWeightKg || 0).toFixed(2)} kg</div>
           </div>
           <div class="stat-card highlight-green">
             <div class="k">Net Cost (${opts.marginPct}% Margin)</div>
@@ -627,6 +641,7 @@
               <th>Description</th>
               <th class="num">Qty</th>
               <th class="num">Len</th>
+              <th class="num">Wt (kg)</th>
               <th class="num">Mat (&pound;)</th>
               <th class="num">Waste (&pound;)</th>
               <th class="num">Total (&pound;)</th>
@@ -654,6 +669,7 @@
               const matCls = l.isPackagingLine ? "num pkg-mat-cell" : "num";
               const totCls = l.isPackagingLine ? "num pkg-tot-cell" : "num";
               const ruleCls = l.isPackagingLine ? `pill ${l.ruleClass} pkg-rule-pill` : `pill ${l.ruleClass}`;
+              const wtVal = Number(l.weightKg) || 0;
               return `
                 <tr class="${cls}" ${pkgAttr}>
                   <td class="cb-cell"><input type="checkbox" class="bom-line-cb" data-line-key="${escapeHtml(l.lineKey)}" ${checkedAttr} ${disabledAttr} /></td>
@@ -661,6 +677,7 @@
                   <td>${escapeHtml(l.desc)}</td>
                   <td class="num">${l.qty}</td>
                   <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
+                  <td class="num">${wtVal > 0 ? wtVal.toFixed(2) : "-"}</td>
                   <td class="${matCls}">${l.matCost.toFixed(2)}</td>
                   <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
                   <td class="${totCls}"><strong>${l.lineTotal.toFixed(2)}</strong></td>
@@ -671,6 +688,16 @@
             }).join("")}
             ${Evo.state.drawerState.customLines.map(cl => renderCustomBomRowHtml(cl)).join("")}
           </tbody>
+          <tfoot>
+            <tr style="background:#f8fafc;font-weight:700;border-top:2px solid #94a3b8;">
+              <td colspan="5" class="num">TOTALS</td>
+              <td class="num" id="bomTotalWtCell">${(res.totalWeightKg || 0).toFixed(2)} kg</td>
+              <td class="num" id="bomTotalMatCell">${res.materialTotal.toFixed(2)}</td>
+              <td class="num" id="bomTotalWasteCell">${res.wasteTotal.toFixed(2)}</td>
+              <td class="num" id="bomTotalCostCell">${res.bomCost.toFixed(2)}</td>
+              <td colspan="2"></td>
+            </tr>
+          </tfoot>
         </table>
 
         <div class="bom-add-bar">
@@ -1161,7 +1188,7 @@
     if (!table) return;
     const report = Evo.state.stockSyncReport || [];
     if (!report.length) {
-      table.innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:10px;">No <code>Warehouse_Stock.xlsx</code> loaded yet &mdash; click <strong>Import Stock (.xlsx)</strong> in the header or place <code>data/Warehouse_Stock.xlsx</code> in your repository.</td></tr></tbody>`;
+      table.innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:10px;">No <code>Components with costs and Weights.xlsx</code> / <code>Warehouse_Stock.xlsx</code> loaded yet &mdash; click <strong>Import Stock (.xlsx)</strong> in the header or place <code>Components with costs and Weights.xlsx</code> in your repository root.</td></tr></tbody>`;
       return;
     }
 
@@ -1174,6 +1201,7 @@
           <th>Status</th>
           <th class="num">Prev Cost (&pound;)</th>
           <th class="num">Stock Cost (&pound;)</th>
+          <th class="num">Unit Wt (kg)</th>
           <th>Unit &amp; Conversion</th>
         </tr>
       </thead>
@@ -1184,6 +1212,7 @@
           else if (r.status === "Price Up") pillClass = "pill-up";
           else if (r.status === "Price Down") pillClass = "pill-down";
           else if (r.status === "Col H = FALSE") pillClass = "pill-na";
+          const wtTxt = r.unitWeight > 0 ? `${Number(r.unitWeight).toFixed(3)} ${escapeHtml(r.weightUnit || "")}` : "-";
           return `
             <tr>
               <td><code><strong>${escapeHtml(r.code)}</strong></code></td>
@@ -1192,6 +1221,7 @@
               <td><span class="pill ${pillClass}">${escapeHtml(r.status)}</span></td>
               <td class="num">${Number(r.oldCost || 0).toFixed(r.oldCost < 0.1 ? 4 : 2)}</td>
               <td class="num"><strong>${Number(r.newCost || 0).toFixed(r.newCost < 0.1 ? 4 : 2)}</strong></td>
+              <td class="num">${wtTxt}</td>
               <td style="font-size:11px;color:var(--text-muted);">${escapeHtml(r.unit)} &bull; ${escapeHtml(r.note)}</td>
             </tr>
           `;
@@ -1627,7 +1657,7 @@
   });
 
   document.getElementById("resetPricesBtn").addEventListener("click", async () => {
-    if (!confirm("Reset all pricing edits and reload defaults from the Excel & Warehouse_Stock workbooks?")) return;
+    if (!confirm("Reset all pricing edits and reload defaults from the Excel & Components/Stock workbooks?")) return;
     localStorage.removeItem(C.STORAGE_KEY);
     Evo.state.appData = Evo.createDefaultPricingData();
     const autoPath = await Evo.tryAutoLoadExcel();
@@ -1696,15 +1726,17 @@
       .map(l => {
         const mc = l.isPackagingLine ? t.pkgCost : l.matCost;
         const lt = l.isPackagingLine ? t.pkgCost : l.lineTotal;
-        const rt = l.isPackagingLine ? `${l.packagingPct}% of £${t.otherMatTotal.toFixed(2)}` : l.ruleTag;
-        return [l.code, l.desc, l.qty, l.lenMm || "", mc.toFixed(2), l.waste.toFixed(2), lt.toFixed(2), rt, l.wasteRule];
+        const wt = Number(l.weightKg) || 0;
+        const cleanDesc = String(l.desc || "").replace(/\u2014/g, "-");
+        return [l.code, cleanDesc, l.qty, l.lenMm || "", wt > 0 ? wt.toFixed(2) : "", mc.toFixed(2), l.waste.toFixed(2), lt.toFixed(2), l.wasteRule];
       });
 
     const activeCustomRows = drawerState.customLines
       .filter(cl => cl.enabled)
       .map(cl => {
         const lineTot = (Number(cl.qty) || 0) * (Number(cl.cost) || 0);
-        return [cl.code, cl.desc, cl.qty, "", lineTot.toFixed(2), "0.00", lineTot.toFixed(2), "Custom", "No waste"];
+        const cleanDesc = String(cl.desc || "").replace(/\u2014/g, "-");
+        return [cl.code, cleanDesc, cl.qty, "", "", lineTot.toFixed(2), "0.00", lineTot.toFixed(2), "No waste"];
       });
 
     const mfgCsvRows = (res.mfgBreakdown || []).map(s => [
@@ -1722,13 +1754,13 @@
 
     const rows = [
       metaRow,
-      ["BOM Cost", t.bomCost.toFixed(2), `Net Cost (${opts.marginPct}% Margin)`, t.netCost.toFixed(2), `Retail Price (${opts.discountPct}% Disc)`, t.retailPrice.toFixed(2), "Mfg Time (min)", res.mfgTimeMin.toFixed(2), "Mfg Cost (£)", res.mfgCost.toFixed(2)],
+      ["BOM Cost", t.bomCost.toFixed(2), `Net Cost (${opts.marginPct}% Margin)`, t.netCost.toFixed(2), `Retail Price (${opts.discountPct}% Disc)`, t.retailPrice.toFixed(2), "Total Weight (kg)", t.totalWeightKg.toFixed(2), "Mfg Time (min)", res.mfgTimeMin.toFixed(2), "Mfg Cost (£)", res.mfgCost.toFixed(2)],
       [],
-      ["Stock Code", "Description", "Qty", "Length (mm)", "Material (£)", "Waste (£)", "Total (£)", "Rule", "Waste Rule"],
+      ["Stock Code", "Description", "Qty", "Length (mm)", "Weight (kg)", "Material (£)", "Waste (£)", "Total (£)", "Waste Rule"],
       ...activeStdRows,
       ...activeCustomRows,
       [],
-      ["", "", "", "TOTALS", t.matTotal.toFixed(2), t.wasteTotal.toFixed(2), t.bomCost.toFixed(2), "", ""],
+      ["", "", "", "TOTALS", t.totalWeightKg.toFixed(2), t.matTotal.toFixed(2), t.wasteTotal.toFixed(2), t.bomCost.toFixed(2), ""],
       [],
       ["MANUFACTURING TIME BREAKDOWN", `Rate: £${res.mfgRatePerHr.toFixed(2)}/hr`],
       ["Process", "Formula", "Time (min)", "Cost (£)"],
@@ -1911,6 +1943,7 @@
       .map(l => {
         const mc = l.isPackagingLine ? t.pkgCost : l.matCost;
         const lt = l.isPackagingLine ? t.pkgCost : l.lineTotal;
+        const wt = Number(l.weightKg) || 0;
         const rt = l.isPackagingLine ? `${l.packagingPct}% of £${t.otherMatTotal.toFixed(2)}` : l.ruleTag;
         return `
         <tr>
@@ -1918,6 +1951,7 @@
           <td>${escapeHtml(l.desc)}</td>
           <td class="num">${l.qty}</td>
           <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
+          <td class="num">${wt > 0 ? wt.toFixed(2) : "-"}</td>
           <td class="num">${mc.toFixed(2)}</td>
           <td class="num">${l.waste ? l.waste.toFixed(2) : "-"}</td>
           <td class="num"><strong>${lt.toFixed(2)}</strong></td>
@@ -1935,6 +1969,7 @@
             <td><code>${escapeHtml(cl.code || "-")}</code></td>
             <td>${escapeHtml(cl.desc || "Custom Item")}</td>
             <td class="num">${cl.qty}</td>
+            <td class="num">-</td>
             <td class="num">-</td>
             <td class="num">${lineTot.toFixed(2)}</td>
             <td class="num">-</td>
@@ -1983,7 +2018,7 @@
         <div class="print-spec-box"><div class="k">Motor</div><div class="v">${escapeHtml(res.motorName)}</div></div>
         <div class="print-spec-box"><div class="k">Axle Cut</div><div class="v">${escapeHtml(res.axleSize)} @ ${axleLenLabel} mm</div></div>
         <div class="print-spec-box"><div class="k">Safety Brake</div><div class="v">${escapeHtml(res.includeSafetyBrake ? res.sbName : "Excluded")}</div></div>
-        <div class="print-spec-box"><div class="k">SB Shaft</div><div class="v">${escapeHtml(res.includeSafetyBrake && res.sbRes ? (res.sbRes.shaftCode || "-") : "-")}</div></div>
+        <div class="print-spec-box"><div class="k">Total Weight</div><div class="v">${t.totalWeightKg.toFixed(2)} kg</div></div>
       </div>
 
       <div class="print-summary-grid">
@@ -2017,6 +2052,7 @@
             <th>Description</th>
             <th class="num">Qty</th>
             <th class="num">Len (mm)</th>
+            <th class="num">Wt (kg)</th>
             <th class="num">Mat (&pound;)</th>
             <th class="num">Waste (&pound;)</th>
             <th class="num">Total (&pound;)</th>
@@ -2030,6 +2066,7 @@
         <tfoot>
           <tr>
             <td colspan="4" class="num">TOTALS</td>
+            <td class="num">${t.totalWeightKg.toFixed(2)} kg</td>
             <td class="num">${t.matTotal.toFixed(2)}</td>
             <td class="num">${t.wasteTotal.toFixed(2)}</td>
             <td class="num">${t.bomCost.toFixed(2)}</td>
@@ -2282,6 +2319,7 @@
       const endlockTip = isEvo75
         ? (res.isEvo75Wind ? `${res.endlockQty} cast prs + ${res.windEndlockQty} wind` : `${res.endlockQty} pairs`)
         : `${res.endlockQty}+${res.spareEndlockQty}`;
+      const wtTip = res.totalWeightKg > 0 ? ` &bull; Wt: ${res.totalWeightKg.toFixed(1)} kg` : "";
       const detailLines = res.isCurtainOnly
         ? `<div>Lath: <strong>${res.slatQty} slats</strong> @ ${res.curtainWidthMm} mm &bull; Endlocks: <strong>${endlockTip}</strong></div>
            <div>Incl. Bottom Rail, ${opts.wirelessSafetyEdge ? "Wireless Safety Edge" : (isEvo75 ? "No Rubber" : "Weather Seal")}, Rivets, Rocker Switch &amp; Steel Packaging %</div>`
@@ -2292,7 +2330,7 @@
         <div class="tt-title">${escapeHtml(productLabel)} • C/O: ${res.w} &times; ${res.h} mm (${finishLabel} &bull; O/All EP: ${res.overallEndplatesMm} &times; ${res.overallHeightMm})</div>
         ${modeLine}
         <div class="tt-price">
-          BOM: ${fmtGBP(res.bomCost, false)} &bull; Net: ${fmtGBP(res.netCost, false)} &bull; Retail: ${fmtGBP(res.retailPrice, false)}
+          BOM: ${fmtGBP(res.bomCost, false)} &bull; Net: ${fmtGBP(res.netCost, false)} &bull; Retail: ${fmtGBP(res.retailPrice, false)}${wtTip}
         </div>
         <div style="color:#c4b5fd;font-family:var(--mono);font-size:11.5px;margin-bottom:4px;">
           Mfg: ${res.mfgTimeMin.toFixed(1)} min (${res.mfgHours.toFixed(2)}h) &bull; ${fmtGBP(res.mfgCost, false)}
@@ -2332,7 +2370,7 @@
   };
 
   // =========================================================================
-  // STARTUP: AUTO-FETCH EXCEL, WAREHOUSE_STOCK, PART IMAGES & LOCAL OVERRIDES
+  // STARTUP: AUTO-FETCH EXCEL, COMPONENTS/STOCK, PART IMAGES & LOCAL OVERRIDES
   // =========================================================================
   async function initApp() {
     const badge = document.getElementById("fileStatusBadge");

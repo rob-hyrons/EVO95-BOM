@@ -1301,7 +1301,7 @@
   }
 
   // Hook into Evo.calculateBOM to append Hood & Fascia sheets, their Powder Coating (m²),
-  // their surface area to the Powder Qty calculator, and recalculate CS000PK packaging %
+  // their surface area to the Powder Qty calculator, recalculate CS000PK packaging %, and apply weights
   const baseCalculateBOM = Evo.calculateBOM;
   if (typeof baseCalculateBOM === "function") {
     Evo.calculateBOM = function (w, h, opts) {
@@ -1507,6 +1507,10 @@
             ? res.retailPrice
             : (Evo.state.activePriceView === "mfg" ? res.mfgTimeMin : res.bomCost));
       res.hoodRes = hoodRes;
+
+      if (typeof Evo.applyBomWeights === "function") {
+        Evo.applyBomWeights(res);
+      }
 
       return res;
     };
