@@ -67,7 +67,7 @@
         ${revealLeftSvg}
         ${revealRightSvg}
 
-        <!-- TOP: Endplates, Axle, Motor, Safety Brake & Optional Hood -->
+        <!-- TOP: Axle, Motor, Safety Brake & Optional Hood -->
         <rect x="${doorX}" y="${boxY}" width="${doorW}" height="${boxH}" fill="${headFill}" stroke="#334155" stroke-width="1" ${headDash}/>
         <rect x="${doorX}" y="${boxY}" width="6" height="${boxH}" fill="#e2e8f0" stroke="#334155" stroke-width="0.9"/>
         <rect x="${doorX + doorW - 6}" y="${boxY}" width="6" height="${boxH}" fill="#e2e8f0" stroke="#334155" stroke-width="0.9"/>
@@ -83,22 +83,22 @@
         ${slatsHtml}
         <rect x="${curtainX + 1}" y="${bottomY - bottomBarH}" width="${curtainW - 2}" height="${bottomBarH}" fill="#09090b"/>
 
-        <!-- LEFT & RIGHT: Guides & Product Angles -->
+        <!-- LEFT & RIGHT: Guides, Angles, Endplates & Channel Stops -->
         <rect x="${doorX}" y="${guideTopY}" width="${guideW}" height="${guideH}" fill="#e0f2fe" stroke="#334155" stroke-width="1"/>
         <rect x="${doorX + doorW - guideW}" y="${guideTopY}" width="${guideW}" height="${guideH}" fill="#e0f2fe" stroke="#334155" stroke-width="1"/>
         <line x1="${doorX + 6}" y1="${guideTopY}" x2="${doorX + 6}" y2="${bottomY}" stroke="#0284c7" stroke-width="0.9" stroke-dasharray="4,3"/>
         <line x1="${doorX + doorW - 6}" y1="${guideTopY}" x2="${doorX + doorW - 6}" y2="${bottomY}" stroke="#0284c7" stroke-width="0.9" stroke-dasharray="4,3"/>
         ${stopsSvg}
 
-        <!-- CALLOUT 1: Yellow (Axle, Motor, Endplates & Hood) -->
+        <!-- CALLOUT 1: Yellow (Axle, Motor & Hood) -->
         <circle cx="${doorX + doorW - 20}" cy="${boxY + 41}" r="4.5" fill="#eab308" stroke="#ffffff" stroke-width="1.5"/>
         <line x1="${doorX + doorW - 16}" y1="${boxY + 41}" x2="306" y2="${boxY + 41}" stroke="#ca8a04" stroke-width="2" marker-end="url(#calloutYellow)"/>
 
-        <!-- CALLOUT 2: Grey (Curtain & Bottom Rail) -->
+        <!-- CALLOUT 2: Grey (Curtain, Bottom Rail & Endlocks) -->
         <circle cx="${curtainX + curtainW - 35}" cy="${guideTopY + 125}" r="4.5" fill="#475569" stroke="#ffffff" stroke-width="1.5"/>
         <line x1="${curtainX + curtainW - 31}" y1="${guideTopY + 125}" x2="306" y2="${guideTopY + 125}" stroke="#475569" stroke-width="2" marker-end="url(#calloutGrey)"/>
 
-        <!-- CALLOUT 3: Blue (Guides & Angles) -->
+        <!-- CALLOUT 3: Blue (Guides, Angles, Endplates & Channel Stops) -->
         <circle cx="${doorX + doorW - 9}" cy="${guideTopY + 235}" r="4.5" fill="#0284c7" stroke="#ffffff" stroke-width="1.5"/>
         <line x1="${doorX + doorW - 5}" y1="${guideTopY + 235}" x2="306" y2="${guideTopY + 235}" stroke="#0284c7" stroke-width="2" marker-end="url(#calloutBlue)"/>
 
@@ -119,6 +119,11 @@
       accessories: []
     };
 
+    const epCount = (res.includeEndplates !== false && res.endplateRes)
+      ? (((res.endplateRes.left && res.endplateRes.left.enabled) ? 1 : 0) +
+         ((res.endplateRes.right && res.endplateRes.right.enabled) ? 1 : 0))
+      : 0;
+
     (res.lines || []).forEach(l => {
       if (l.omitted || drawerState.deselectedKeys.has(l.lineKey)) return;
 
@@ -126,42 +131,79 @@
       const codeU = rawCode.includes("+") ? rawCode.split("+")[0].trim() : rawCode;
       const descL = String(l.desc || "").toLowerCase();
 
+      // Split WI263WS (M8 Serrated Flange Nut): 4 per endplate -> guide zone; remainder -> axle zone
+      if (codeU === "WI263WS") {
+        const totalQty = Number(l.qty) || 0;
+        const epNutQty = Math.min(totalQty, epCount * 4);
+        const axleNutQty = Math.max(0, totalQty - epNutQty);
+        if (epNutQty > 0) {
+          zones.guide.push(Object.assign({}, l, {
+            qty: epNutQty,
+            desc: `${l.desc} (End Plate Fixings)`
+          }));
+        }
+        if (axleNutQty > 0) {
+          zones.axle.push(Object.assign({}, l, {
+            qty: axleNutQty,
+            desc: `${l.desc} (Mounting Plate Fixings)`
+          }));
+        }
+        return;
+      }
+
+      const isPowderLine = descL.startsWith("powder coating");
+      const isGuideSidePc = isPowderLine && (descL.includes("guide") || descL.includes("angle") || descL.includes("end plate"));
+      const isCurtainSidePc = isPowderLine && (descL.includes("curtain") || descL.includes("bottom"));
+      const isAxleSidePc = isPowderLine && (descL.includes("hood") || descL.includes("fascia"));
+
+      // Guides, Angles, Endplates & Channel Stops zone
       if (
-        codeU.startsWith("AX") ||
+        codeU === "SG124P1" ||
         codeU.startsWith("BX") ||
+        descL.startsWith("end plate") ||
+        /^CS57[0-4]/.test(codeU) ||
+        descL.includes("u-channel") ||
+        codeU === "CS954S0" || codeU === "CS502S4" || codeU === "CS6-0S0" ||
+        codeU === "CS955B0" ||
+        codeU === "CS410S4" || codeU === "CS402S4" || codeU === "CS604S1" ||
+        codeU === "CS150S1" ||
+        codeU === "PC-GUIDES" ||
+        isGuideSidePc
+      ) {
+        zones.guide.push(l);
+      } else if (
+        // Axle, Motor & Hood zone (incl. Small/Large Mounting Plates & their fixings)
+        codeU.startsWith("AX") ||
         codeU.startsWith("SD") ||
-        codeU.startsWith("MT") && codeU !== "MT162M1" ||
-        /^CS57[0-5]/.test(codeU) ||
+        (codeU.startsWith("MT") && codeU !== "MT162M1") ||
+        codeU === "CS575S1" || codeU === "CS575S0" ||
         codeU === "CS952S1" ||
         codeU === "CS600A0" ||
         /^CS96\d|^CS97\d|^CS905/.test(codeU) ||
+        codeU === "WI054WS" || codeU === "WI057WS" || codeU === "WI056WS" ||
+        codeU === "WI065WS" || codeU === "WI090WS" ||
+        codeU === "WI166WS" ||
         descL.startsWith("axle:") ||
         descL.startsWith("motor:") ||
         descL.startsWith("safety brake:") ||
         descL.startsWith("sb shaft") ||
-        descL.startsWith("end plate") ||
-        descL.includes("u-channel") ||
-        descL.startsWith("hood sheet:")
+        descL.startsWith("sb disc") ||
+        descL.startsWith("hood sheet:") ||
+        isAxleSidePc
       ) {
         zones.axle.push(l);
       } else if (
+        // Curtain, Bottom Rail & Endlocks zone
         codeU === "CS950S1" || codeU === "CS950P1" ||
         codeU === "CS100S0" || codeU === "CS190SO" || codeU === "CS100P0" ||
         codeU === "CS953S0" || codeU === "CS301S0" ||
         codeU === "CS100RR" || codeU === "BS760B0" || codeU === "CS917S1" || codeU === "MT162M1" ||
         codeU === "CS958E0" || codeU === "CS200NM" || codeU === "CS21010" || codeU === "CS24010" ||
         codeU === "WI227WS" || codeU === "WI148WS" ||
-        codeU === "PC-CURTAIN" || codeU === "PC-BOTTOM"
+        codeU === "PC-CURTAIN" || codeU === "PC-BOTTOM" ||
+        isCurtainSidePc
       ) {
         zones.curtain.push(l);
-      } else if (
-        codeU === "CS954S0" || codeU === "CS502S4" || codeU === "CS6-0S0" ||
-        codeU === "CS955B0" ||
-        codeU === "CS410S4" || codeU === "CS402S4" || codeU === "CS604S1" ||
-        codeU === "CS150S1" ||
-        codeU === "PC-GUIDES"
-      ) {
-        zones.guide.push(l);
       } else {
         zones.accessories.push(l);
       }
@@ -230,9 +272,9 @@
             ${buildElevationLayoutSvg(res)}
           </div>
           <div class="bom-layout-zones-col">
-            ${renderZoneCardHtml("Axle, Motor, Endplates & Hood", "zone-axle", zones.axle, imagesOnly)}
+            ${renderZoneCardHtml("Axle, Motor & Hood", "zone-axle", zones.axle, imagesOnly)}
             ${renderZoneCardHtml("Curtain, Bottom Rail & Endlocks", "zone-curtain", zones.curtain, imagesOnly)}
-            ${renderZoneCardHtml("Guides, Angles & Channel Stops", "zone-guide", zones.guide, imagesOnly)}
+            ${renderZoneCardHtml("Guides, Angles, Endplates & Channel Stops", "zone-guide", zones.guide, imagesOnly)}
           </div>
         </div>
         ${renderZoneCardHtml("Accessories & Fixings", "zone-accessories", zones.accessories, imagesOnly)}
