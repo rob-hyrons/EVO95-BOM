@@ -7,6 +7,8 @@
   const fmtGBP = Evo.fmtGBP;
   const escapeHtml = Evo.escapeHtml;
 
+  const STOCK_HUB_URL = "https://sws-stock-tool.rob-hyrons.workers.dev/";
+
   function normalizeProductId(p) {
     if (p === "evo75_20g") return "evo75_20g";
     if (p === "evo75_22g" || p === "evo75") return "evo75_22g";
@@ -461,23 +463,6 @@
     URL.revokeObjectURL(url);
   });
 
-  function handleImportedStockFile(file) {
-    if (typeof Evo.parseStockFile !== "function") return;
-    Evo.parseStockFile(file, name => {
-      markPricesDirty(true);
-      document.getElementById("fileStatusBadge").classList.remove("missing");
-      const srcName = Evo.state.appData.sourceName && Evo.state.appData.sourceName !== "No Excel Workbook Loaded"
-        ? Evo.state.appData.sourceName
-        : "";
-      document.getElementById("fileStatusText").textContent = srcName
-        ? `Loaded: ${srcName} + Stock (${name})`
-        : `Loaded Stock: ${name}`;
-      Evo.renderInspectors();
-      renderMatrix();
-      if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
-    });
-  }
-
   function handleImportedFile(file) {
     if (typeof XLSX !== "undefined" && typeof Evo.isWarehouseStockWorkbook === "function") {
       const reader = new FileReader();
@@ -488,10 +473,9 @@
             if (Evo.parseStockWorkbook(wb, file.name)) {
               markPricesDirty(true);
               document.getElementById("fileStatusBadge").classList.remove("missing");
-              document.getElementById("fileStatusText").textContent = `Loaded Stock: ${file.name}`;
+              document.getElementById("fileStatusText").textContent = `Loaded Local Stock Override: ${file.name}`;
               Evo.renderInspectors();
               renderMatrix();
-              if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
             }
           } else {
             Evo.parseWorkbook(wb, file.name);
@@ -500,7 +484,6 @@
             document.getElementById("fileStatusText").textContent = `Loaded: ${file.name}`;
             Evo.renderInspectors();
             renderMatrix();
-            if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
           }
         } catch (err) {
           console.error(err);
@@ -517,7 +500,6 @@
       document.getElementById("fileStatusText").textContent = `Loaded: ${name}`;
       Evo.renderInspectors();
       renderMatrix();
-      if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
     });
   }
 
@@ -528,13 +510,43 @@
     e.target.value = "";
   });
 
-  const stockExcelInput = document.getElementById("stockExcelInput");
-  const importStockBtn = document.getElementById("importStockBtn");
-  if (importStockBtn && stockExcelInput) {
-    importStockBtn.addEventListener("click", () => stockExcelInput.click());
-    stockExcelInput.addEventListener("change", e => {
-      if (e.target.files && e.target.files[0]) handleImportedStockFile(e.target.files[0]);
-      e.target.value = "";
+  const refreshStockBtn = document.getElementById("refreshStockBtn");
+  if (refreshStockBtn) {
+    refreshStockBtn.addEventListener("click", async () => {
+      const prevHtml = refreshStockBtn.innerHTML;
+      refreshStockBtn.disabled = true;
+      refreshStockBtn.textContent = "Refreshing...";
+      try {
+        const stockPath = typeof Evo.tryAutoLoadStockWorkbook === "function"
+          ? await Evo.tryAutoLoadStockWorkbook()
+          : null;
+        const imgOk = typeof Evo.loadPartImagesMap === "function"
+          ? await Evo.loadPartImagesMap()
+          : false;
+        if (!stockPath && !imgOk) {
+          alert("Could not reach SWS Stock Hub. Please check your internet connection.");
+          return;
+        }
+        const statusText = document.getElementById("fileStatusText");
+        const srcName = Evo.state.appData.sourceName;
+        if (statusText) {
+          statusText.textContent = srcName && srcName !== "No Excel Workbook Loaded"
+            ? `Loaded: ${srcName}${stockPath ? ` + ${stockPath}` : ""}`
+            : (stockPath ? `Stock: ${stockPath} (Import Charts .xlsx)` : "No Excel Workbook Loaded (Import .xlsx)");
+        }
+        Evo.renderInspectors();
+        renderMatrix();
+      } finally {
+        refreshStockBtn.disabled = false;
+        refreshStockBtn.innerHTML = prevHtml;
+      }
+    });
+  }
+
+  const openStockHubBtn = document.getElementById("openStockHubBtn");
+  if (openStockHubBtn) {
+    openStockHubBtn.addEventListener("click", () => {
+      global.open(STOCK_HUB_URL, "_blank", "noopener");
     });
   }
 
@@ -605,9 +617,6 @@
       document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(btn.dataset.tab).classList.add("active");
-      if (btn.dataset.tab === "imagesPanel" && typeof Evo.renderPartImagesManager === "function") {
-        Evo.renderPartImagesManager();
-      }
     });
   });
 
@@ -698,7 +707,7 @@
   };
 
   // =========================================================================
-  // STARTUP: AUTO-FETCH EXCEL, WAREHOUSE_STOCK, PART IMAGES & LOCAL OVERRIDES
+  // STARTUP: AUTO-FETCH EXCEL, LIVE SWS STOCK HUB & PART IMAGES
   // =========================================================================
   async function initApp() {
     const badge = document.getElementById("fileStatusBadge");
@@ -716,7 +725,7 @@
     if (loadedPath) {
       badge.classList.remove("missing");
       statusText.textContent = `Loaded: ${loadedPath}` +
-        (stockPath ? ` + Stock` : "") +
+        (stockPath ? ` + ${stockPath}` : "") +
         (hasLocal ? ` (+ Browser Edits)` : "");
     } else {
       badge.classList.add("missing");
@@ -728,9 +737,6 @@
     syncPowderCoatedAvailability();
     Evo.renderInspectors();
     renderMatrix();
-    if (typeof Evo.renderPartImagesManager === "function") {
-      Evo.renderPartImagesManager();
-    }
   }
 
   initApp();

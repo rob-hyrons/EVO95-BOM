@@ -269,7 +269,7 @@
     if (!table) return;
     const report = Evo.state.stockSyncReport || [];
     if (!report.length) {
-      table.innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:10px;">No <code>Warehouse_Stock.xlsx</code> loaded yet &mdash; click <strong>Import Stock (.xlsx)</strong> in the header or place <code>data/Warehouse_Stock.xlsx</code> in your repository.</td></tr></tbody>`;
+      table.innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:10px;">No stock data loaded yet &mdash; click <strong>&#8635; Refresh Stock</strong> in the header to pull from the SWS Stock Hub (or drag &amp; drop a local stock <code>.xlsx</code> file onto the window).</td></tr></tbody>`;
       return;
     }
 
@@ -742,20 +742,22 @@
 
   document.getElementById("resetPricesBtn").addEventListener("click", async () => {
     const C = Evo.CONSTANTS;
-    if (!confirm("Reset all pricing edits and reload defaults from the Excel & Warehouse_Stock workbooks?")) return;
+    if (!confirm("Reset all pricing edits and reload defaults from the Excel workbook & SWS Stock Hub?")) return;
     localStorage.removeItem(C.STORAGE_KEY);
     Evo.state.appData = Evo.createDefaultPricingData();
     const autoPath = await Evo.tryAutoLoadExcel();
     const stockPath = typeof Evo.tryAutoLoadStockWorkbook === "function"
       ? await Evo.tryAutoLoadStockWorkbook()
       : null;
+    if (typeof Evo.loadPartImagesMap === "function") {
+      await Evo.loadPartImagesMap();
+    }
     Evo.markPricesDirty(false);
     document.getElementById("fileStatusBadge").classList.toggle("missing", !autoPath);
     document.getElementById("fileStatusText").textContent = autoPath
-      ? `Loaded: ${autoPath}${stockPath ? " + Stock" : ""}`
+      ? `Loaded: ${autoPath}${stockPath ? ` + ${stockPath}` : ""}`
       : "No Excel Workbook Loaded";
     renderInspectors();
     Evo.renderMatrix();
-    if (typeof Evo.renderPartImagesManager === "function") Evo.renderPartImagesManager();
   });
 })(window);

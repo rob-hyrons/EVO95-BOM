@@ -5,6 +5,8 @@
   const norm = Evo.norm;
   const num = Evo.num;
 
+  const STOCK_HUB_JSON_URL = "https://sws-stock-tool.rob-hyrons.workers.dev/stock-data.json";
+
   const AUTO_STOCK_PATHS = [
     "Components with costs and Weights.xlsx",
     "data/Components with costs and Weights.xlsx",
@@ -91,24 +93,24 @@
 
   function convertStockRowCost(stockRow, targetUnit, fallbackLenM) {
     if (stockRow.format === "components") {
-      // Col G (cn_cost) is in 1/1000 £ -> divide by 1000 to get total £
+      // Col G (cn_cost) is in pence -> divide by 100 to get total £
       const totalGBP = stockRow.costEach;
       const lenM = stockRow.lengthM || 0;
       const packQty = extractPackCount(stockRow.cfName) || extractPackCount(stockRow.cfDesc);
 
       let convertedCost = totalGBP;
-      let convNote = `${stockRow.cfDesc || stockRow.cfName || "EACH"} (£${totalGBP.toFixed(3)})`;
+      let convNote = `${stockRow.cfDesc || stockRow.cfName || "EACH"} (£${totalGBP.toFixed(2)})`;
 
       if (packQty > 0) {
         convertedCost = totalGBP / packQty;
-        convNote = `£${totalGBP.toFixed(3)} ÷ ${packQty}/pack`;
+        convNote = `£${totalGBP.toFixed(2)} ÷ ${packQty}/pack`;
       } else if (targetUnit === "£ / m") {
         if (lenM > 0) {
           convertedCost = totalGBP / lenM;
-          convNote = `£${totalGBP.toFixed(3)} ÷ ${lenM}m`;
+          convNote = `£${totalGBP.toFixed(2)} ÷ ${lenM}m`;
         } else if (isPerMetreText(stockRow.cfDesc) || isPerMetreText(stockRow.cfName)) {
           convertedCost = totalGBP;
-          convNote = `Per metre (£${totalGBP.toFixed(3)}/m)`;
+          convNote = `Per metre (£${totalGBP.toFixed(2)}/m)`;
         }
       }
 
@@ -145,127 +147,7 @@
     };
   }
 
-  Evo.parseStockWorkbook = function (wb, sourceName) {
-    const info = findStockSheetInfo(wb);
-    if (!info) {
-      alert("Could not find a valid Components / Warehouse_Stock worksheet in this Excel file.");
-      return false;
-    }
-
-    const rawRows = info.rows;
-    const headerRowIdx = info.headerRowIdx;
-    if (rawRows.length <= headerRowIdx + 1) {
-      alert("The stock worksheet appears to be empty.");
-      return false;
-    }
-
-    const hdr = rawRows[headerRowIdx].map(h => norm(h));
-    const findCol = (needles, fallbackIdx) => {
-      const list = Array.isArray(needles) ? needles : [needles];
-      for (const n of list) {
-        const idx = hdr.findIndex(h => h === n || h.includes(n));
-        if (idx >= 0) return idx;
-      }
-      return fallbackIdx;
-    };
-
-    const stockMap = new Map();
-    const stockList = [];
-
-    if (info.format === "components") {
-      const colRef = findCol("cn_ref", 0);
-      const colDesc = findCol("cn_desc", 1);
-      const colFact = findCol("cn_fact", 2);
-      const colLength = findCol("length", 3);
-      const colCfName = findCol("cf_name", 4);
-      const colCfDesc = findCol("cf_desc", 5);
-      const colCost = findCol("cn_cost", 6);
-      const colUnitW = findCol(["cn_unitw", "cn_unit_w"], 7);
-      const colAllowPo = findCol("cn_allowpo", 8);
-
-      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
-        const row = rawRows[r];
-        const code = String(row[colRef] ?? "").trim();
-        const desc = String(row[colDesc] ?? "").trim();
-        if (!code && !desc) continue;
-
-        const lengthM = num(row[colLength]);
-        const cfName = String(row[colCfName] ?? "").trim();
-        const cfDesc = String(row[colCfDesc] ?? "").trim();
-        const rawCost = num(row[colCost]);
-        const costEach = rawCost / 100; // Pence/-pounds ÷ 100 -> £
-const rawUnitW = Math.max(0, num(row[colUnitW]));
-        const isPerMetre = isPerMetreText(cfDesc);
-        const isLengthType = /\blength\b/i.test(cfDesc);
-        const weightPerMetre = isPerMetre || (isLengthType && lengthM >= 1) || lengthM > 1;
-        const unitWeight = (weightPerMetre && !isPerMetre && lengthM > 0)
-          ? (rawUnitW / lengthM)
-          : rawUnitW;
-        const allowPo = parseAllowSales(row[colAllowPo]);
-
-        const entry = {
-          format: "components",
-          code,
-          desc,
-          cnFact: String(row[colFact] ?? "").trim(),
-          lengthM,
-          cfName,
-          cfDesc,
-          stockType: cfDesc || cfName,
-          rawCost,
-          costEach,
-          unitWeight,
-          weightPerMetre,
-          allowSales: true,
-          allowPo,
-          rowNum: r + 1
-        };
-        if (code) {
-          stockMap.set(code.toUpperCase(), entry);
-          stockList.push(entry);
-        }
-      }
-    } else {
-      const colRef = findCol("stock reference", 0);
-      const colDesc = findCol("description", 1);
-      const colInStock = findCol("in stock", 2);
-      const colType = findCol("stock type", 3);
-      const colCost = findCol("cost each", 4);
-      const colAllowSales = findCol("allow sales", 7);
-
-      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
-        const row = rawRows[r];
-        const code = String(row[colRef] ?? "").trim();
-        const desc = String(row[colDesc] ?? "").trim();
-        if (!code && !desc) continue;
-
-        const inStock = num(row[colInStock]);
-        const stockType = String(row[colType] ?? "").trim();
-        const costEach = num(row[colCost]);
-        const allowSales = parseAllowSales(row[colAllowSales]);
-
-        const entry = {
-          format: "legacy",
-          code,
-          desc,
-          inStock,
-          stockType,
-          lengthM: extractStockLengthM(desc),
-          cfName: stockType,
-          cfDesc: stockType,
-          costEach,
-          unitWeight: 0,
-          weightPerMetre: isPerMetreText(stockType),
-          allowSales,
-          rowNum: r + 1
-        };
-        if (code) {
-          stockMap.set(code.toUpperCase(), entry);
-          stockList.push(entry);
-        }
-      }
-    }
-
+  function applyStockEntries(stockList, stockMap, sourceName) {
     const appData = Evo.state.appData;
     const syncReport = [];
 
@@ -381,7 +263,7 @@ const rawUnitW = Math.max(0, num(row[colUnitW]));
       });
     });
 
-    // 5. All Editable Components (Evo 95, Evo 75 22G/20G, Powder Coating PC704C0-PC707C0, Somfy, Ellard, WSE, Fixings)
+    // 5. All Editable Components
     if (typeof Evo.getEditableComponentDescriptors === "function") {
       const seenCompCodes = new Set();
       Evo.getEditableComponentDescriptors().forEach(comp => {
@@ -413,6 +295,167 @@ const rawUnitW = Math.max(0, num(row[colUnitW]));
     Evo.state.stockSyncReport = syncReport;
 
     return true;
+  }
+
+  Evo.parseStockJson = function (json, sourceName) {
+    if (!json || !Array.isArray(json.items) || !json.items.length) return false;
+    const format = json.format === "legacy" ? "legacy" : "components";
+    const stockMap = new Map();
+    const stockList = [];
+
+    for (let i = 0; i < json.items.length; i++) {
+      const it = json.items[i];
+      const code = String(it.code || "").trim().toUpperCase();
+      if (!code) continue;
+
+      const cfName = String(it.cfName || "").trim();
+      const cfDesc = String(it.cfDesc || "").trim();
+      const entry = {
+        format,
+        code,
+        desc: String(it.desc || "").trim(),
+        cnFact: String(it.supplier || "").trim(),
+        lengthM: num(it.lengthM),
+        cfName,
+        cfDesc,
+        stockType: cfDesc || cfName,
+        rawCost: num(it.rawCostPence),
+        costEach: num(it.costGBP),
+        unitWeight: Math.max(0, num(it.unitWeightKg)),
+        weightPerMetre: !!it.weightPerMetre,
+        allowSales: format === "legacy" ? (it.allowPo !== false) : true,
+        allowPo: it.allowPo !== false,
+        inStock: it.inStock !== undefined ? num(it.inStock) : undefined
+      };
+      stockMap.set(code, entry);
+      stockList.push(entry);
+    }
+
+    return applyStockEntries(stockList, stockMap, sourceName || "SWS Stock Hub");
+  };
+
+  Evo.parseStockWorkbook = function (wb, sourceName) {
+    const info = findStockSheetInfo(wb);
+    if (!info) {
+      alert("Could not find a valid Components / Warehouse_Stock worksheet in this Excel file.");
+      return false;
+    }
+
+    const rawRows = info.rows;
+    const headerRowIdx = info.headerRowIdx;
+    if (rawRows.length <= headerRowIdx + 1) {
+      alert("The stock worksheet appears to be empty.");
+      return false;
+    }
+
+    const hdr = rawRows[headerRowIdx].map(h => norm(h));
+    const findCol = (needles, fallbackIdx) => {
+      const list = Array.isArray(needles) ? needles : [needles];
+      for (const n of list) {
+        const idx = hdr.findIndex(h => h === n || h.includes(n));
+        if (idx >= 0) return idx;
+      }
+      return fallbackIdx;
+    };
+
+    const stockMap = new Map();
+    const stockList = [];
+
+    if (info.format === "components") {
+      const colRef = findCol("cn_ref", 0);
+      const colDesc = findCol("cn_desc", 1);
+      const colFact = findCol("cn_fact", 2);
+      const colLength = findCol("length", 3);
+      const colCfName = findCol("cf_name", 4);
+      const colCfDesc = findCol("cf_desc", 5);
+      const colCost = findCol("cn_cost", 6);
+      const colUnitW = findCol(["cn_unitw", "cn_unit_w"], 7);
+      const colAllowPo = findCol("cn_allowpo", 8);
+
+      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        const code = String(row[colRef] ?? "").trim();
+        const desc = String(row[colDesc] ?? "").trim();
+        if (!code && !desc) continue;
+
+        const lengthM = num(row[colLength]);
+        const cfName = String(row[colCfName] ?? "").trim();
+        const cfDesc = String(row[colCfDesc] ?? "").trim();
+        const rawCost = num(row[colCost]);
+        const costEach = rawCost / 100; // Pence ÷ 100 -> £
+        const rawUnitW = Math.max(0, num(row[colUnitW]));
+        const isPerMetre = isPerMetreText(cfDesc);
+        const isLengthType = /\blength\b/i.test(cfDesc);
+        const weightPerMetre = isPerMetre || (isLengthType && lengthM >= 1) || lengthM > 1;
+        const unitWeight = (weightPerMetre && !isPerMetre && lengthM > 0)
+          ? (rawUnitW / lengthM)
+          : rawUnitW;
+        const allowPo = parseAllowSales(row[colAllowPo]);
+
+        const entry = {
+          format: "components",
+          code,
+          desc,
+          cnFact: String(row[colFact] ?? "").trim(),
+          lengthM,
+          cfName,
+          cfDesc,
+          stockType: cfDesc || cfName,
+          rawCost,
+          costEach,
+          unitWeight,
+          weightPerMetre,
+          allowSales: true,
+          allowPo,
+          rowNum: r + 1
+        };
+        if (code) {
+          stockMap.set(code.toUpperCase(), entry);
+          stockList.push(entry);
+        }
+      }
+    } else {
+      const colRef = findCol("stock reference", 0);
+      const colDesc = findCol("description", 1);
+      const colInStock = findCol("in stock", 2);
+      const colType = findCol("stock type", 3);
+      const colCost = findCol("cost each", 4);
+      const colAllowSales = findCol("allow sales", 7);
+
+      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        const code = String(row[colRef] ?? "").trim();
+        const desc = String(row[colDesc] ?? "").trim();
+        if (!code && !desc) continue;
+
+        const inStock = num(row[colInStock]);
+        const stockType = String(row[colType] ?? "").trim();
+        const costEach = num(row[colCost]);
+        const allowSales = parseAllowSales(row[colAllowSales]);
+
+        const entry = {
+          format: "legacy",
+          code,
+          desc,
+          inStock,
+          stockType,
+          lengthM: extractStockLengthM(desc),
+          cfName: stockType,
+          cfDesc: stockType,
+          costEach,
+          unitWeight: 0,
+          weightPerMetre: isPerMetreText(stockType),
+          allowSales,
+          rowNum: r + 1
+        };
+        if (code) {
+          stockMap.set(code.toUpperCase(), entry);
+          stockList.push(entry);
+        }
+      }
+    }
+
+    return applyStockEntries(stockList, stockMap, sourceName);
   };
 
   Evo.computeLineWeightKg = function (line) {
@@ -469,6 +512,20 @@ const rawUnitW = Math.max(0, num(row[colUnitW]));
   };
 
   Evo.tryAutoLoadStockWorkbook = async function () {
+    // 1. Primary: Live JSON feed from SWS Stock Hub
+    try {
+      const resp = await fetch(STOCK_HUB_JSON_URL, { cache: "no-store" });
+      if (resp.ok) {
+        const json = await resp.json();
+        if (Evo.parseStockJson(json, `SWS Stock Hub (${json.count || json.items.length} items)`)) {
+          return "SWS Stock Hub";
+        }
+      }
+    } catch (e) {
+      // Network/offline error; fall back to local Excel paths if present
+    }
+
+    // 2. Fallback: Local Excel files (if still present offline)
     if (typeof XLSX === "undefined") return null;
     for (const path of AUTO_STOCK_PATHS) {
       try {
@@ -480,7 +537,7 @@ const rawUnitW = Math.max(0, num(row[colUnitW]));
           return path;
         }
       } catch (e) {
-        // Ignore fetch errors (file not present at this path)
+        // Ignore fetch errors
       }
     }
     return null;
